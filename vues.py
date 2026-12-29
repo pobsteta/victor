@@ -281,7 +281,13 @@ def page(projet: str, type_vue: str, perimee: bool) -> str:
     return ('<!doctype html>\n<html lang="fr">\n<meta charset="utf-8">\n'
             '<meta name="viewport" content="width=device-width, initial-scale=1">\n'
             # claude.ai fournit ces deux règles aux pages publiées.
+            # Vue du PC : les fonds de carte externes sont permis (nemetonmcp,
+            # mission 405). Jamais posé sur claude.ai, qui bloque ces images.
+            '<meta name="nemeton-fonds-externes" content="oui">\n'
             "<style>body{margin:0}[hidden]{display:none!important}</style>\n"
+            # Le bandeau (bas de fenêtre) a sa bande réservée : sinon il couvre
+            # l'attribution des fonds de carte.
+            "<style>html{box-sizing:border-box;padding-bottom:26px}</style>\n"
             f"{fragment}\n"
             '<div role="status" style="position:fixed;left:50%;bottom:4px;transform:translateX(-50%);'
             f"z-index:10000;background:{fond};color:#fff;font:12px sans-serif;padding:3px 10px;"
