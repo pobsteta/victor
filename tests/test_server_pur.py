@@ -326,3 +326,93 @@ def test_contrat_compute_job_type_inconnu_vaut_calcul():
     assert s.type_job({"type": "autre"}) == "calcul"
     assert s.type_job({}) == "calcul"
     assert s.type_job("pas un dict") == "calcul"
+
+
+# ------------------------------------------------------------------ lire_fiche (nemetonmcp 2026.12.3)
+
+def fiche_factice(tmp_path, scores=True, perimes=False):
+    """Fiche inventée, à la forme écrite par fiche_projet() de nemetonmcp 2026.12.3."""
+    d = projet_factice(tmp_path / "projets", "p1", "Bois Fictif")
+    mtimes = []
+    for nom in ("indicators.parquet", "action_plan.json", "ugs.json"):
+        f = d / "data" / nom
+        if scores or nom != "indicators.parquet":
+            f.write_text("x", encoding="utf-8")
+            os.utime(f, (1_700_000_000, 1_700_000_000))
+            mtimes.append("1700000000")
+        else:
+            mtimes.append("0")
+    rapport = {"title": "Bois Fictif — fiche Nemeton",
+               "kpis": [{"label": "Score global", "value": "62,0 / 100"}],
+               "markdown": "**Points forts** : Eau (80)"}
+    fiche = {"project_id": "p1", "name": "Bois Fictif", "n_ugf": 4, "familles": [],
+             "texte": "Bois Fictif : score global 62 sur 100.", "display_report": rapport,
+             "champ_inconnu": {"ajoute": ["plus tard"]},
+             "cle": "|".join(["p1", "fr", *mtimes, "2026.12.3"])}
+    if not scores:
+        fiche.update(global_score=None, scores_a_calculer=True, indicateurs_perimes=perimes,
+                     motif_perime="ugf" if perimes else None,
+                     texte="Bois Fictif : 4 UGF. Scores à calculer.")
+    (tmp_path / "fiches" / "p1").mkdir(parents=True)
+    (tmp_path / "fiches" / "p1" / "fiche.json").write_text(json.dumps(fiche), encoding="utf-8")
+    return d, rapport
+
+
+def lire(tmp_path):
+    return s.lire_fiche("Bois Fictif", tmp_path / "projets", tmp_path / "fiches")
+
+
+def test_lire_fiche_a_jour_ignore_les_champs_inconnus(tmp_path):
+    _, rapport = fiche_factice(tmp_path)
+    r = lire(tmp_path)
+    assert r["ok"] and r["a_jour"]
+    assert r["texte"] == "Bois Fictif : score global 62 sur 100."
+    assert r["display_report"] == rapport
+    assert "champ_inconnu" not in r and "scores_a_calculer" not in r
+
+
+@pytest.mark.parametrize("fichier", ["indicators.parquet", "action_plan.json", "ugs.json"])
+def test_lire_fiche_perimee_quand_un_fichier_de_la_cle_change(tmp_path, fichier):
+    d, _ = fiche_factice(tmp_path)
+    os.utime(d / "data" / fichier, (1_700_000_500, 1_700_000_500))
+    assert lire(tmp_path)["a_jour"] is False
+
+
+@pytest.mark.parametrize("perimes, motif", [(True, "ugf"), (False, "")])
+def test_lire_fiche_sans_scores_dit_s_ils_sont_perimes(tmp_path, perimes, motif):
+    fiche_factice(tmp_path, scores=False, perimes=perimes)
+    r = lire(tmp_path)
+    assert r["a_jour"] and r["scores_a_calculer"]
+    assert r["indicateurs_perimes"] is perimes
+    assert r["motif_perime"] == motif
+
+
+def test_lire_fiche_perimee_ne_donne_plus_la_raison_de_l_absence_de_scores(tmp_path):
+    d, _ = fiche_factice(tmp_path, scores=False)
+    # Premier calcul terminé, fiche pas encore refaite.
+    (d / "data" / "indicators.parquet").write_text("x", encoding="utf-8")
+    r = lire(tmp_path)
+    assert r["a_jour"] is False and r["scores_a_calculer"]
+    assert "indicateurs_perimes" not in r and "motif_perime" not in r
+
+
+@pytest.mark.parametrize("modifies, seules", [
+    (["ugs.json"], True),
+    (["indicators.parquet"], False),
+    (["ugs.json", "action_plan.json"], False),
+])
+def test_lire_fiche_signale_quand_seules_les_ugf_ont_change(tmp_path, modifies, seules):
+    d, _ = fiche_factice(tmp_path)
+    for nom in modifies:
+        os.utime(d / "data" / nom, (1_700_000_500, 1_700_000_500))
+    assert lire(tmp_path).get("seules_ugf_modifiees", False) is seules
+
+
+def test_lire_fiche_ancienne_cle_a_cinq_parties(tmp_path):
+    d, _ = fiche_factice(tmp_path)
+    f = tmp_path / "fiches" / "p1" / "fiche.json"
+    fiche = json.loads(f.read_text(encoding="utf-8"))
+    fiche["cle"] = "p1|fr|1700000000|1700000000|2026.11.3"
+    f.write_text(json.dumps(fiche), encoding="utf-8")
+    os.utime(d / "data" / "ugs.json", (1_700_000_500, 1_700_000_500))
+    assert lire(tmp_path)["a_jour"] is True

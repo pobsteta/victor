@@ -1,5 +1,7 @@
 # 🎩 VICTOR Local
 
+[![Méthode](https://img.shields.io/badge/m%C3%A9thode-Imp%C3%A9ratrice-8d6e63)](https://pobsteta.github.io/methode-imperatrice/)
+
 **Ton assistant vocal personnel, façon majordome numérique, qui tourne sur ton PC.**
 
 Tu parles à une orbe futuriste. VICTOR te répond à la voix (avec un flegme
