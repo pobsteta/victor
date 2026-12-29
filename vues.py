@@ -32,7 +32,28 @@ _IMAGE = re.compile(r"rasters/[A-Za-z0-9_-]+\.png")
 # Ajouté au résultat : l'état des sources lu AVANT la fabrication.
 CLE = "cle.json"
 
+SANS_FOND = "sans_fond"  # témoin : vue servie, mais à refaire à la prochaine demande
+
 EN_COURS: dict = {}  # (projet, type) -> asyncio.Task : une seule fabrication à la fois
+# Les trois vues d'un projet écrivent le même contexte.geojson : une à la fois.
+VERROUS: dict = {}  # projet -> asyncio.Lock
+PROCS: set = set()  # processus R lancés ici
+
+
+def _tuer(proc):
+    try:
+        if os.name != "nt":
+            os.killpg(proc.pid, signal.SIGKILL)  # le groupe que nous avons lancé
+        else:
+            proc.kill()
+    except ProcessLookupError:
+        pass
+
+
+def arreter():
+    """Arrête les R en cours (arrêt ou redémarrage de VICTOR)."""
+    for proc in list(PROCS):
+        _tuer(proc)
 
 
 class Erreur(Exception):
@@ -55,7 +76,7 @@ def _amorcer_cartes(projet: str):
 def cle_sources(projet_dir: Path, type_vue: str) -> list:
     """Dates des fichiers dont dépend la vue : calcul, plan, unités de gestion ;
     pour les cartes, aussi tous les rasters calculés (cache du projet)."""
-    fichiers = [projet_dir / "data" / n for n in ("indicators.parquet", "action_plan.json", "ugs.json")]
+    fichiers = [projet_dir / "data" / n for n in ("indicators.parquet", "action_plan.json", "ugs.json", "parcels.gpkg")]
     cle = []
     for f in fichiers:
         try:
@@ -85,6 +106,10 @@ def a_jour(projet: str, type_vue: str, projet_dir: Path) -> bool:
     except (OSError, ValueError):
         return False
     return cle == cle_sources(projet_dir, type_vue)
+
+
+def sans_fond(projet: str, type_vue: str) -> bool:
+    return (dossier(projet, type_vue) / SANS_FOND).exists()
 
 
 def verifier_pages(type_vue: str):
@@ -117,17 +142,17 @@ async def _r(fonction: str, projet: str, *args: str) -> dict:
         start_new_session=os.name != "nt",
         # R écrit chez VICTOR, jamais dans le cache de nemetonmcp.
         env={**os.environ, "NEMETON_MCP_VUES_DIR": str(_sortie_r())})
+    PROCS.add(proc)
     try:
         sortie, erreur = await asyncio.wait_for(proc.communicate(), DELAI)
     except (asyncio.TimeoutError, asyncio.CancelledError) as exc:
-        if os.name != "nt":
-            os.killpg(proc.pid, signal.SIGKILL)  # le groupe que nous venons de lancer
-        else:
-            proc.kill()
+        _tuer(proc)
         await proc.wait()
         if isinstance(exc, asyncio.CancelledError):
             raise
         raise Erreur("Néméton met trop de temps à répondre, j'ai abandonné.") from None
+    finally:
+        PROCS.discard(proc)
     texte = sortie.decode("utf-8", "replace")
     rep = None
     debut = texte.find("{")
@@ -168,8 +193,8 @@ async def _remplir(projet: str, type_vue: str, tmp: Path):
         _copier(fichiers.get("manifeste"), tmp / "rasters.json")
         manifeste = json.loads((tmp / "rasters.json").read_text(encoding="utf-8"))
         if not manifeste.get("couches"):
-            raise Erreur("aucune carte n'est calculée pour ce projet (suivi sanitaire, "
-                         "accessibilité ou régénération).")
+            raise Erreur("Néméton n'a rendu aucune carte pour ce projet : soit aucune n'est calculée "
+                         "(suivi sanitaire, accessibilité, régénération), soit leur rendu a échoué.")
         if fichiers.get("ugs"):
             _copier(fichiers["ugs"], tmp / "ugs.geojson")
         images = fichiers.get("images") or []
@@ -179,9 +204,15 @@ async def _remplir(projet: str, type_vue: str, tmp: Path):
         _copier((await _r("contexte_carto", projet)).get("fichier"), tmp / "contexte.geojson")
     except Erreur as exc:
         print(f"[vues] {projet} sans fond de carte : {exc}", flush=True)
+        (tmp / SANS_FOND).touch()
 
 
 async def _fabriquer(projet: str, type_vue: str, projet_dir: Path):
+    async with VERROUS.setdefault(projet, asyncio.Lock()):
+        await _construire(projet, type_vue, projet_dir)
+
+
+async def _construire(projet: str, type_vue: str, projet_dir: Path):
     cle = cle_sources(projet_dir, type_vue)
     parent = CACHE / projet
     parent.mkdir(parents=True, exist_ok=True)
@@ -214,6 +245,8 @@ def page(projet: str, type_vue: str, perimee: bool) -> str:
     fragment = (PAGES / DOSSIERS_PAGES[type_vue] / "index.html").read_text(encoding="utf-8")
     avis = ("Vue PÉRIMÉE : le projet a changé. Redemandez-la à VICTOR." if perimee
             else "Vue du PC, en lecture seule")
+    if sans_fond(projet, type_vue):
+        avis += " · sans fond de carte (redemandez-la pour réessayer)"
     fond = "#8a1c1c" if perimee else "#222"
     return ('<!doctype html>\n<html lang="fr">\n<meta charset="utf-8">\n'
             '<meta name="viewport" content="width=device-width, initial-scale=1">\n'

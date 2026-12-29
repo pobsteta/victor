@@ -20,7 +20,13 @@ with open(d / "appels", "a") as f:
 if fonction == "vue_rasters":
     sortie = pathlib.Path(os.environ["NEMETON_MCP_VUES_DIR"])
     assert (sortie / "projets" / sys.argv[3] / "rasters.json").is_file()
-time.sleep(0.05)
+with open(d / "pids", "a") as f:
+    f.write(str(os.getpid()) + "\\n")
+with open(d / "trace", "a") as f:
+    f.write("debut\\n")
+time.sleep(float((d / "lenteur").read_text()) if (d / "lenteur").exists() else 0.05)
+with open(d / "trace", "a") as f:
+    f.write("fin\\n")
 rep = json.loads((d / "reponses.json").read_text())[fonction]
 if rep == "panne":
     sys.exit("Erreur : there is no package called 'nemetonmcp'")
@@ -34,7 +40,7 @@ class Banc:
         self.projet = tmp / "projets" / "p1"
         (self.projet / "data").mkdir(parents=True)
         (self.projet / "metadata.json").write_text('{"name": "Couchey"}')
-        for n in ("indicators.parquet", "action_plan.json", "ugs.json"):
+        for n in ("indicators.parquet", "action_plan.json", "ugs.json", "parcels.gpkg"):
             (self.projet / "data" / n).write_text("x")
         sorties = tmp / "sorties"
         sorties.mkdir()
@@ -85,6 +91,7 @@ def banc(tmp_path, monkeypatch):
     monkeypatch.setattr(vues, "PAGES", pages)
     monkeypatch.setattr(vues, "CACHE", tmp_path / "cache")
     monkeypatch.setattr(vues, "EN_COURS", {})
+    monkeypatch.setattr(vues, "VERROUS", {}, raising=False)
     monkeypatch.setattr(s, "NEMETON", True)
     monkeypatch.setattr(s, "NEMETON_PROJETS", tmp_path / "projets")
     monkeypatch.setattr(s, "ESPACES", {"nemeton": {"path": str(tmp_path / "mon espace"), "desc": ""}})
@@ -127,12 +134,13 @@ def test_fabrication_reprise_et_peremption(banc):
     (r,), envois, annonces = demander(ATLAS)
     assert r["ouverte"] and onglets(envois) == [URL] and not annonces
     assert len(banc.appels()) == 2
-    for chemin in ("data/indicators.parquet", "data/action_plan.json", "data/ugs.json"):
+    for chemin in ("data/indicators.parquet", "data/action_plan.json", "data/ugs.json",
+                   "data/parcels.gpkg"):
         banc.toucher(chemin)
         assert not vues.a_jour("p1", "atlas", banc.projet)
         (r,), _, _ = demander(ATLAS)
         assert r["en_preparation"]
-    assert len(banc.appels()) == 8
+    assert len(banc.appels()) == 10
 
 
 def test_un_raster_refait_perime_les_cartes_seulement(banc):
@@ -168,8 +176,16 @@ def test_plan_et_cartes(banc):
 def test_sans_fond_de_carte_la_vue_s_ouvre(banc):
     banc.reponses["contexte_carto"] = {"ok": False, "code": "x"}
     banc.ecrire()
-    _, envois, _ = demander(ATLAS)
-    assert onglets(envois) == [URL]
+    _, envois, annonces = demander(ATLAS)
+    assert onglets(envois) == [URL] and "sans le fond de carte" in annonces[0]
+    assert "sans fond de carte" in servir("p1", "atlas").body.decode("utf-8")
+    # Pas gardée comme à jour : la demande suivante retente.
+    banc.reponses["contexte_carto"] = {"ok": True, "fichier": str(banc.sorties / "contexte.geojson")}
+    banc.ecrire()
+    (r,), _, annonces = demander(ATLAS)
+    assert r["en_preparation"] and "sans le fond" not in annonces[0]
+    (r,), _, _ = demander(ATLAS)
+    assert r["ouverte"]
 
 
 @pytest.mark.parametrize("fonction, reponse, dit", [
@@ -190,7 +206,7 @@ def test_erreurs_de_fabrication_dites(banc, fonction, reponse, dit):
 def test_cartes_absentes(banc):
     (banc.sorties / "rasters.json").write_text('{"couches": []}')
     _, envois, annonces = demander({"projet": "p1", "type": "cartes"})
-    assert not onglets(envois) and "aucune carte" in annonces[0]
+    assert not onglets(envois) and "soit leur rendu a échoué" in annonces[0]
 
 
 def test_pages_ou_rscript_absents(banc, monkeypatch):
@@ -261,8 +277,12 @@ def test_lien_a_partager_publie(banc):
 
 @pytest.mark.parametrize("prompt, oui", [
     ("publie la vue Atlas du projet Couchey", True), ("Republie l'atlas", True),
-    ("lance la publication de la vue plan", True), ("résume le projet Couchey", False),
-    ("liste les publications sur le chêne", False),
+    ("résume le projet Couchey", False), ("liste les publications sur le chêne", False),
+    ("résume la publication scientifique sur les cartes de dépérissement", False),
+    ("donne la date de publication des cartes IGN", False),
+    ("montre le plan, sans publier de vue", False),
+    ("corrige le README puis publie la release avec la vue des tests", False),
+    ("mets en ligne l'Atlas de Couchey", True), ("publie sur claude.ai la vue Atlas", True),
 ])
 def test_une_tache_ne_publie_pas(banc, monkeypatch, prompt, oui):
     assert s.publication_demandee(prompt) is oui
@@ -270,7 +290,7 @@ def test_une_tache_ne_publie_pas(banc, monkeypatch, prompt, oui):
         monkeypatch.setattr(s, "start_task", lambda *a, **k: pytest.fail("tâche lancée"))
 
         async def scenario():
-            return await s.Session(None).run_tool("delegate_to_claude", {"prompt": prompt})
+            return await s.Session(None).run_tool("delegate_to_claude", {"prompt": prompt, "espace": "nemeton"})
 
         assert asyncio.run(scenario())["code"] == "publication_impossible"
 
@@ -291,3 +311,55 @@ def test_la_suggestion_d_une_tache_est_ecartee(banc, monkeypatch):
 
 def test_aucun_env_lu_par_les_tests():
     assert os.environ["VICTOR_ENV_FILE"] == ""
+
+
+def test_publier_reste_possible_hors_de_l_espace_nemeton(banc, monkeypatch):
+    monkeypatch.setattr(s, "ESPACES", {"nemeton": {"path": "n"}, "dev": {"path": "d"}})
+    lancees = []
+
+    def fausse(titre, prompt, espace):
+        lancees.append(espace)
+        raise RuntimeError("stop")
+
+    monkeypatch.setattr(s, "start_task", fausse)
+
+    async def scenario():
+        return await s.Session(None).run_tool(
+            "delegate_to_claude", {"prompt": "publie la vue des tests", "espace": "dev"})
+
+    asyncio.run(scenario())
+    assert lancees == ["dev"]
+
+
+def test_attente_dite_au_depart_et_rappelee_une_fois(banc, monkeypatch):
+    monkeypatch.setattr(s, "RAPPEL_VUE", 0.05, raising=False)
+    (banc.tmp / "lenteur").write_text("0.2")
+    (r,), _, annonces = demander(ATLAS)
+    assert "3 minutes" in r["attente"]
+    assert len(annonces) == 2 and "toujours" in annonces[0] and "est prête" in annonces[1]
+
+
+def test_un_verrou_par_projet(banc):
+    demander(ATLAS, {"projet": "p1", "type": "plan"}, {"projet": "p1", "type": "cartes"})
+    trace = (banc.tmp / "trace").read_text().split()
+    assert trace == ["debut", "fin"] * (len(trace) // 2)
+
+
+def test_le_redemarrage_arrete_r(banc, monkeypatch):
+    (banc.tmp / "lenteur").write_text("30")
+    monkeypatch.setattr(s.os, "execv", lambda *a: None)
+
+    async def scenario():
+        tache = vues.fabriquer("p1", "atlas", banc.projet)
+        while not (banc.tmp / "pids").exists() or not (banc.tmp / "pids").read_text():
+            await asyncio.sleep(0.01)
+        s.restart_server()
+        with pytest.raises(vues.Erreur):
+            await asyncio.wait_for(tache, 5)
+
+    asyncio.run(scenario())
+
+
+def test_la_page_est_isolee_de_la_fenetre_qui_l_ouvre(banc):
+    demander(ATLAS)
+    assert servir("p1", "atlas").headers["cross-origin-opener-policy"] == "same-origin"

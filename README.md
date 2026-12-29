@@ -280,7 +280,8 @@ VICTOR sait piloter les diagnostics forestiers :
   VICTOR **fabrique la vue sur ce PC** avec `Rscript` et `nemetonmcp`, puis
   l'ouvre dans un onglet (`http://127.0.0.1:8788/vues/<projet>/<type>/`), en
   **lecture seule**, sans Claude Code ni publication. La première fois, il dit
-  qu'il prépare la vue (quelques secondes à une minute). Elle est gardée dans
+  qu'il prépare la vue (de 20 secondes à plus de 3 minutes ; il redit vers
+  60 s que ça continue). Elle est gardée dans
   `~/.cache/victor/vues` et rouverte aussitôt tant que ni le calcul, ni le
   plan, ni les unités de gestion (ni les rasters, pour les cartes) n'ont
   changé ; sinon elle est refaite. Les pages viennent du dépôt nemetonmcp

@@ -292,7 +292,8 @@ type, jamais l'application :
 - « le calcul de X » -> vue calcul.
 Les vues atlas, plan et cartes sont fabriquées et ouvertes par VICTOR sur ce
 PC, en lecture seule, sans Claude Code. Si le résultat dit en_preparation,
-dis en une phrase que tu prépares la vue : elle s'ouvrira d'elle-même et un
+dis en une phrase que tu prépares la vue et que cela prend de 20 secondes à
+plus de 3 minutes (champ attente) : elle s'ouvrira d'elle-même et un
 message [SYSTÈME] « Vue Néméton » l'annoncera. Si elle est ouverte, dis-le en
 une phrase. En cas d'erreur, dis la raison rendue, sans rien déléguer.
 Vues selection et calcul : déjà publiées sur claude.ai, elles s'ouvrent
@@ -649,6 +650,7 @@ ACCUSE = "Je m'en occupe."
 async def _cycle(app):
     calculs = asyncio.create_task(surveiller_calculs()) if NEMETON else None
     yield
+    vues.arreter()
     if calculs:
         calculs.cancel()
 
@@ -1453,10 +1455,23 @@ def application_demandee(history: list[dict]) -> bool:
     return any(re.search(r"\bappli|shiny|\bonglet", t, re.I) for t in dits[-4:])
 
 
+ATTENTE_VUE = "de 20 secondes à plus de 3 minutes"
+RAPPEL_VUE = 60  # secondes avant de redire, une fois, que la préparation continue
+
+_OBJET_VUE = r"(?:(?:la|le|les|l['’]|une?|cette?|ces|mon|ma|mes)\s*)?(?:vues?\b|atlas\b|art[ée]facts?\b|plan d.actions\b|cartes?\b)"
+_PUBLIER = re.compile(
+    r"\b(?:(?:re)?publi(?:e|es|er|ez|ons)(?:-(?:moi|nous))?"
+    r"(?:\s+(?:sur claude|en ligne|aussi|de nouveau|à nouveau))*\s+" + _OBJET_VUE
+    + r"|(?:mets|met|mettre|mettez|mettons)\s+(?:en ligne\s+" + _OBJET_VUE
+    + r"|" + _OBJET_VUE + r"[^.,;\n]{0,40}?\ben ligne\b))", re.I)
+
+
 def publication_demandee(prompt: str) -> bool:
-    """La délégation demande-t-elle de publier une vue (impossible en tâche) ?"""
-    return bool(re.search(r"\b(re)?publi(e|er|es|ez|cation)\b[^.\n]{0,40}\b(vue|atlas|art[ée]fact|plan d.actions|cartes)",
-                          prompt or "", re.I))
+    """La délégation demande-t-elle de publier une vue (impossible en tâche) ?
+    Des verbes et leur objet direct ; « sans publier » ne demande rien."""
+    texte = (prompt or "").replace("claude.ai", "claude")
+    return any(not re.search(r"\b(?:sans|ne pas|ne rien|jamais)\s+(?:la\s+|le\s+|rien\s+)?$", texte[:m.start()], re.I)
+               for m in _PUBLIER.finditer(texte))
 
 
 async def rafraichir_fiche(projet_id: str):
@@ -2767,7 +2782,10 @@ class Session:
                     return {"ok": False, "code": "confirmation_par_victor",
                             "erreur": ("une confirmation d'écriture ne se délègue pas : appelle "
                                        "confirmer_ecriture avec le task_id de la tâche qui a rendu l'aperçu")}
-                if NEMETON and publication_demandee(prompt):
+                effectif = str(args.get("espace") or self.espace or "").strip().lower()
+                if effectif not in ESPACES:
+                    effectif = ESPACE_DEFAUT
+                if effectif == "nemeton" and publication_demandee(prompt):
                     return {"ok": False, "code": "publication_impossible",
                             "erreur": ("une tâche ne peut pas publier de vue : montre la vue du PC "
                                        "(nemeton_vue), ou nemeton_vue avec partage = vrai pour un lien")}
@@ -2902,9 +2920,11 @@ class Session:
         res = {"ok": True, "projet": pid, "nom": nom, "type": type_vue, "lieu": "ce PC, lecture seule"}
         if (await asyncio.to_thread(lire_etat, pid, NEMETON_PROJETS)).get("statut") == "en_cours":
             res["calcul_en_cours"] = "un calcul tourne : la vue montre l'état d'avant sa fin"
-        if await asyncio.to_thread(vues.a_jour, pid, type_vue, projet_dir):
+        if (await asyncio.to_thread(vues.a_jour, pid, type_vue, projet_dir)
+                and not vues.sans_fond(pid, type_vue)):
             await self.ouvrir_vue(pid, type_vue)
             return {**res, "ouverte": True}
+        res["attente"] = ATTENTE_VUE
         try:
             tache = vues.fabriquer(pid, type_vue, projet_dir)
         except vues.Erreur as exc:
@@ -2920,6 +2940,10 @@ class Session:
     async def suivre_vue(self, tache, pid: str, type_vue: str, nom: str):
         quoi = f"{vues.TYPES[type_vue]} du projet « {nom} »"
         try:
+            finie, _ = await asyncio.wait({tache}, timeout=RAPPEL_VUE)
+            if not finie:
+                self.notify(f"[SYSTÈME] Vue Néméton : {quoi} est toujours en préparation. "
+                            "Dis en une phrase que ça continue.")
             await asyncio.shield(tache)
         except Exception as exc:  # noqa: BLE001
             raison = str(exc) if isinstance(exc, vues.Erreur) else "erreur inattendue pendant la fabrication."
@@ -2931,7 +2955,9 @@ class Session:
             await self.ouvrir_vue(pid, type_vue)
             message = (f"[SYSTÈME] Vue Néméton : {quoi} est prête et s'ouvre dans un onglet. "
                        + ("Le projet a changé pendant la préparation : dis que la vue n'est pas à jour. "
-                          if perimee else "Dis-le en une phrase."))
+                          if perimee else "Dis-le en une phrase.")
+                       + (" Elle s'ouvre sans le fond de carte (routes, cours d'eau) : dis-le, "
+                          "une nouvelle demande réessaiera." if vues.sans_fond(pid, type_vue) else ""))
         finally:
             self.vues_attendues.discard((pid, type_vue))
         self.notify(message)
@@ -3207,6 +3233,7 @@ def restart_server():
     """Relance ce processus : les nouveaux réglages sont relus au démarrage."""
     for proc in list(PROCS.values()):
         _kill_tree(proc)
+    vues.arreter()
     if IS_WINDOWS:
         subprocess.Popen([sys.executable] + sys.argv, cwd=ROOT)
         os._exit(0)
@@ -3279,8 +3306,10 @@ def vue_locale(projet: str, type_vue: str, request: Request, chemin: str = ""):
         # La page charge des scripts tiers : elle ne doit joindre ni /ws ni /api.
         ici = f"http://{request.headers.get('host', '')}/vues/{projet}/{type_vue}/"
         csp = f"connect-src {ici}; form-action 'none'; frame-src 'none'; object-src 'none'"
+        # COOP : sans elle, window.opener (VICTOR) donnerait /api à la page.
         return HTMLResponse(vues.page(projet, type_vue, perimee),
-                            headers={"Content-Security-Policy": csp, "Cache-Control": "no-store"})
+                            headers={"Content-Security-Policy": csp, "Cache-Control": "no-store",
+                                     "Cross-Origin-Opener-Policy": "same-origin"})
     trouve = vues.fichier(projet, type_vue, chemin)
     if not trouve:
         raise HTTPException(404, "fichier absent")
