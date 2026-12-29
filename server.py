@@ -658,6 +658,7 @@ async def _cycle(app):
     calculs = asyncio.create_task(surveiller_calculs()) if NEMETON else None
     yield
     vues.arreter()
+    PIECES.nettoyer()
     if calculs:
         calculs.cancel()
 
@@ -2757,7 +2758,7 @@ class Session:
                             await tts.say(delta)
                         final = await stream.get_final_message()
                 except anthropic.BadRequestError as exc:
-                    if not jointes:
+                    if not jointes or not pc.PARLE_DE_LA_PIECE.search(str(exc)):
                         raise
                     # Sans cela, la pièce refusée repartirait à chaque tour et bloquerait le fil.
                     for b in jointes:
@@ -3297,6 +3298,7 @@ def restart_server():
     for proc in list(PROCS.values()):
         _kill_tree(proc)
     vues.arreter()
+    PIECES.nettoyer()
     if IS_WINDOWS:
         subprocess.Popen([sys.executable] + sys.argv, cwd=ROOT)
         os._exit(0)

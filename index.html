@@ -226,7 +226,7 @@
     <div id="feed" tabindex="0" aria-label="Conversation"></div>
     <div id="dock">
       <div id="status" role="status"></div>
-      <div id="attente" role="list" aria-label="Pièces à envoyer avec le prochain message" hidden></div>
+      <div id="attente" role="list" aria-live="polite" aria-label="Pièces à envoyer avec le prochain message" hidden></div>
       <form id="ask" autocomplete="off">
         <button type="button" class="slot" id="orbeSaisie"></button>
         <button type="button" class="ib" id="trombone" aria-label="Joindre un fichier" title="Joindre une image, un PDF ou un fichier (5 par message ; image réduite à 3,75 Mo, PDF 10 Mo, autre 20 Mo)"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11l-8 8a5 5 0 0 1-7-7l9-9a3.500 3.500 0 0 1 5 5l-9 9a2 2 0 0 1-3-3l8-8"/></svg></button>
@@ -784,7 +784,7 @@ const projet = () => ENV.espaces.find((e) => e.nom === conv().espace) || ENV.esp
 
 function nouvelleConv(espace, id) {
   const c = { id: id || Date.now().toString(36) + Math.random().toString(36).slice(2, 10), espace, titre: "",
-              fil: document.createElement("div"), attente: [], aCharger: false, ctx: null, rapports: [], moi: null, lui: null };
+              fil: document.createElement("div"), attente: [], enCours: 0, brouillon: "", aCharger: false, ctx: null, rapports: [], moi: null, lui: null };
   c.fil.className = "fil"; c.fil.hidden = true;
   feedEl.append(c.fil); filObs.observe(c.fil);
   return c;
@@ -815,6 +815,7 @@ async function ouvrirConv(c) {
     const avant = conv();
     if (avant) { avant.fil.hidden = true; finirBulles(avant); }
     cid = c.id; c.fil.hidden = false;
+    reprendreBrouillon(c);
     clearAudio();
     if (c.aCharger) { c.aCharger = false; rejouer(vue); }
     send({ type: "conversation", id: c.id, espace: c.espace });
@@ -980,17 +981,32 @@ function handleEvent(ev) {
 }
 
 /* écrire au lieu de parler */
+let envoi = false;          // un envoi attend la fin des dépôts : le suivant est ignoré
+function reprendreBrouillon(c) {   // message retenu : il revient dans le champ, sans écraser ce qui s'y trouve
+  if (!c.brouillon) return;
+  $("saisie").value = [c.brouillon, $("saisie").value].filter(Boolean).join(" ");
+  c.brouillon = "";
+}
 $("ask").addEventListener("submit", async (e) => {
   e.preventDefault();
-  const input = $("saisie"), text = input.value.trim();
-  await depots;                              // les pièces encore en route partent avec
-  const jointes = conv().attente.map((p) => p.id);
-  if (!text && !jointes.length) return;
-  if (!ws) await start();
-  if (!ws) return;
-  clearAudio();
-  send({ type: "text", text, pieces: jointes });
-  input.value = "";
+  const input = $("saisie"), text = input.value.trim(), c = conv();   // retenus avant toute attente
+  if (envoi || (!text && !c.attente.length && !c.enCours)) return;
+  envoi = true; input.value = "";
+  try {
+    await depots;                              // les pièces encore en route partent avec
+    const jointes = c.attente.map((p) => p.id);
+    if (!text && !jointes.length) return;
+    if (conv() === c && !ws) await start();
+    if (conv() !== c) {                        // jamais dans une autre conversation que la sienne
+      c.brouillon = text;
+      statusEl.innerHTML = `<b class="ko">Message non envoyé</b> · vous avez changé de conversation, il vous attend dans celle d'origine`;
+      return;
+    }
+    if (!ws) { c.brouillon = text; reprendreBrouillon(c); return; }
+    clearAudio();
+    send({ type: "text", text, pieces: jointes });
+    c.attente = []; peindreAttente();
+  } finally { envoi = false; }
 });
 document.addEventListener("keydown", (e) => {
   if (e.key === "Escape" && ws && !document.querySelector("dialog[open]")) { clearAudio(); send({ type: "interrupt" }); }
@@ -1027,7 +1043,11 @@ function peindreAttente() {
     });
     el.append(x); return el;
   }));
-  zone.hidden = !c.attente.length;
+  if (c.enCours) {
+    const el = document.createElement("div"); el.className = "piece"; el.setAttribute("role", "listitem");
+    el.textContent = `Ajout en cours (${c.enCours})…`; zone.append(el);
+  }
+  zone.hidden = !c.attente.length && !c.enCours;
 }
 // Image trop grande (octets ou pixels) : redessinée plus petite. Un GIF animé perd son mouvement, comme à l'API.
 async function reduire(f) {
@@ -1048,7 +1068,9 @@ async function reduire(f) {
 }
 function joindre(liste) {
   const c = conv(), fichiers = [...liste];
+  c.enCours += fichiers.length; peindreAttente();
   depots = depots.then(async () => {
+    let restants = fichiers.length;
     for (const f of fichiers) {
       if (c.attente.length >= PAR_MESSAGE) { avis(`${PAR_MESSAGE} pièces au plus par message`); break; }
       try {
@@ -1060,7 +1082,11 @@ function joindre(liste) {
         c.attente.push(d);
         if (c === conv()) annoncerAttente();
       } catch (err) { avis(err.message); }
+      restants--; c.enCours--;
+      if (c === conv()) peindreAttente();
     }
+    c.enCours -= restants;                     // ceux que le plafond a écartés
+    if (c === conv()) peindreAttente();
   });
   return depots;
 }

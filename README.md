@@ -497,15 +497,16 @@ Code, ce que Claude Code en lit part aussi chez Anthropic.
 **Ce qui reste sur le PC** : une copie de chaque pièce, dans
 `~/.local/share/victor/conversations/<conversation>/` (fichiers lisibles par vous
 seul). Supprimer la conversation supprime ses pièces. Avec
-`VICTOR_CONVERSATIONS=0`, elles vont dans un dossier temporaire effacé à l'arrêt.
+`VICTOR_CONVERSATIONS=0`, elles vont dans un dossier temporaire effacé à l'arrêt et au redémarrage par
+les réglages (un arrêt brutal, `kill -9` ou coupure, le laisse).
 Une pièce ajoutée puis jamais envoyée (page fermée) reste dans ce dossier.
 
 Limites : 5 pièces par message ; image 3,75 Mo (la page réduit les plus grandes),
 PDF 10 Mo, autre fichier 20 Mo ; 50 pièces et 100 Mo par conversation.
 
-⚠️ Une consigne écrite dans une pièce est présentée à VICTOR comme une donnée,
-pas comme un ordre. Ce n'est pas une barrière absolue : avec le mode de permission
-par défaut, ne joignez pas de fichier d'origine douteuse.
+⚠️ **Un fichier d'origine douteuse peut contenir des consignes cachées et faire
+agir VICTOR : ne joignez que des fichiers de confiance.** VICTOR reçoit la
+consigne de les traiter comme des données, mais ce n'est pas une barrière sûre.
 
 ## 🔒 Sécurité — à lire
 

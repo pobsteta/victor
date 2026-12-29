@@ -237,7 +237,7 @@ def test_les_anciennes_pieces_deviennent_une_ligne(client, monkeypatch):
 
 def test_modele_qui_ne_sait_pas_lire(client, monkeypatch):
     import anthropic
-    refus = anthropic.BadRequestError.__new__(anthropic.BadRequestError, "non")
+    refus = anthropic.BadRequestError.__new__(anthropic.BadRequestError, "Could not process image")
     p = poster(client).json()["id"]
     faux = Flux(refus)
     ses, emis = jouer(monkeypatch, faux, {"type": "text", "text": "x", "pieces": [p]})
