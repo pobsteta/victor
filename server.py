@@ -71,6 +71,8 @@ import production as prod  # noqa: E402 - lit VICTOR_KIT_VIDEO, donc après load
 import confirmation as conf  # noqa: E402
 import journal_dictees as jd  # noqa: E402 - lit VICTOR_JOURNAL_DICTEES
 
+import conversations as cv  # noqa: E402 - lit VICTOR_CONVERSATIONS
+
 
 def env_float(name, default):
     try:
@@ -741,6 +743,8 @@ def _run_task(task_id: str, prompt: str, cwd: str):
     finally:
         PROCS.pop(task_id, None)
     task["ended"] = time.time()
+    if task.get("conv"):
+        CONVERSATIONS.finir_tache(task["conv"], TASKS)
 
 
 def start_task(title: str, prompt: str, espace: str | None = None, affiche: str | None = None) -> dict:
@@ -2347,16 +2351,8 @@ class TTS:
 
 # ---------------------------------------------------------------- session vocale
 
-# Fils des conversations ouvertes dans la page, par identifiant : on peut en
-# changer, ou se déconnecter puis revenir, sans que VICTOR perde le sien. En
-# mémoire seulement : rien n'est écrit sur le disque, un redémarrage oublie tout.
-FILS: dict[str, list[dict]] = {}
-MAX_FILS = 40
-
-
-def id_conversation(v) -> str | None:
-    v = v if isinstance(v, str) else ""
-    return v if re.fullmatch(r"[\w-]{1,64}", v) else None
+# Conversations gardées d'une session à l'autre (fil envoyé à Claude et affichage).
+CONVERSATIONS = cv.Conversations(cv.dossier_configure())
 
 
 class Session:
@@ -2365,9 +2361,7 @@ class Session:
         self.ws = ws
         self.claude = anthropic.AsyncAnthropic(api_key=ANTHROPIC_API_KEY or None)
         self.out: asyncio.Queue = asyncio.Queue()
-        self.conv = id_conversation(conv)
-        self.espace = espace if espace in ESPACES else None   # projet ouvert dans la page
-        self.history: list[dict] = list(FILS.get(self.conv) or [])
+        self.ouvrir_fil(conv, espace)
         self.inbox: list[str] = []          # résultats de tâches à injecter
         self.words: list[str] = []          # phrase utilisateur en cours
         self.ending = False
@@ -2381,6 +2375,10 @@ class Session:
 
     # -- sortie vers le navigateur (une seule tâche écrit dans le WebSocket)
     def emit(self, obj):
+        if self.conv:
+            if obj["type"] == "task_started":
+                obj["task"]["conv"] = self.conv
+            cv.noter(self.vue, obj)
         self.out.put_nowait(obj)
 
     async def play(self, pcm: bytes):
@@ -2411,8 +2409,6 @@ class Session:
         if missing:
             self.emit({"type": "error", "message": f"{' et '.join(missing)} manquant(e) dans .env"})
         self.emit({"type": "state", "state": "listening"})
-        if self.conv:
-            self.emit({"type": "conversation", "id": self.conv, "reprise": bool(self.history)})
         SESSIONS.append(self)
         while ANNONCES_EN_ATTENTE:
             self.notify(ANNONCES_EN_ATTENTE.pop(0))
@@ -2454,7 +2450,7 @@ class Session:
                     self.emit({"type": "state", "state": "listening"})
         elif t == "interrupt":
             await self.interrupt()
-        elif t == "conversation" and id_conversation(m.get("id")):
+        elif t == "conversation" and cv.id_valide(m.get("id")):
             await self.changer_conversation(m["id"], m.get("espace"))
         elif t == "nemeton_status" and NEMETON:
             self.nemeton_status(m)
@@ -2472,22 +2468,25 @@ class Session:
                 self.emit({"type": "task_update", "task": TASKS[res["cancelled"]]})
 
     # -- conversations
+    def ouvrir_fil(self, conv, espace):
+        self.conv = cv.id_valide(conv)
+        self.espace = espace if espace in ESPACES else None   # projet ouvert dans la page
+        c = CONVERSATIONS.lire(self.conv) or {}
+        self.history: list[dict] = c.get("fil") or []
+        self.vue: list[dict] = c.get("vue") or []             # ce que la page a affiché
+        if self.conv:
+            self.emit({"type": "conversation", "id": self.conv, "reprise": bool(self.history)})
+
     def garder_fil(self):
-        if not self.conv or not self.history:
-            return
-        FILS.pop(self.conv, None)            # remis en fin de liste : le plus récent
-        FILS[self.conv] = self.history
-        while len(FILS) > MAX_FILS:
-            FILS.pop(next(iter(FILS)))
+        cv.actualiser(self.vue, TASKS)
+        CONVERSATIONS.garder(self.conv, self.espace, self.history, self.vue)
 
     async def changer_conversation(self, conv: str, espace: str | None):
         """Passe à un autre fil sans se déconnecter : les tâches en cours restent suivies."""
         await self.interrupt()
         self.words = []
         self.garder_fil()
-        self.conv, self.espace = conv, espace if espace in ESPACES else None
-        self.history = list(FILS.get(conv) or [])
-        self.emit({"type": "conversation", "id": conv, "reprise": bool(self.history)})
+        self.ouvrir_fil(conv, espace)
 
     def note_projet(self) -> list[dict]:
         """En tête d'un nouveau fil : le projet ouvert dans la page, comme indice."""
@@ -2531,6 +2530,7 @@ class Session:
             journaliser_dictee({"evt": "dit", "dit": text})
         self.emit({"type": "user_final", "text": text})
         self._add_user([*self.note_projet(), {"type": "text", "text": text}])
+        self.garder_fil()
         self.start_turn()
 
     async def interrupt(self):
@@ -2678,6 +2678,7 @@ class Session:
             await tts.abort()
             self.emit({"type": "error", "message": f"Claude : {exc}"})
         finally:
+            self.garder_fil()
             if not self.playing:
                 self.emit({"type": "state", "state": "listening"})
         if self.inbox and not self.closed:
@@ -2951,7 +2952,7 @@ def api_environnement():
         "defaut": ESPACE_DEFAUT, "modele": MODEL,
         "voix": GRADIUM_VOICES.get(VOICE_ID, "personnalisée"),
         "permissions": PERMISSION_MODE or "off", "duree_max": TASK_TIMEOUT,
-        "ecritures_confirmees": NEMETON,
+        "ecritures_confirmees": NEMETON, "conversations_gardees": CONVERSATIONS.dossier is not None,
         "outils": [OUTILS_AFFICHES[t["name"]] for t in TOOLS if t["name"] in OUTILS_AFFICHES],
     }
 
@@ -3095,6 +3096,28 @@ async def api_save_settings(payload: dict):
     os.environ.update(clean)
     asyncio.get_running_loop().call_later(0.5, restart_server)
     return {"ok": True, "saved": clean}
+
+
+# ---------------------------------------------------------------- conversations enregistrées
+
+@app.get("/api/conversations")
+def api_conversations():
+    return [{**c, "espace": c["espace"] if c["espace"] in ESPACES else ESPACE_DEFAUT}
+            for c in CONVERSATIONS.lister()]
+
+
+@app.get("/api/conversations/{conv}")
+def api_conversation(conv: str):
+    c = CONVERSATIONS.lire(conv)
+    if not c:
+        raise HTTPException(404, "conversation inconnue")
+    cv.actualiser(c["vue"], TASKS)
+    return {"id": conv, "vue": c["vue"]}
+
+
+@app.delete("/api/conversations/{conv}")
+def api_supprimer_conversation(conv: str):
+    return {"ok": CONVERSATIONS.supprimer(conv)}
 
 
 # ---------------------------------------------------------------- static

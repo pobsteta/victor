@@ -147,6 +147,11 @@
   .chips { display: flex; flex-wrap: wrap; gap: 6px; padding: 10px 4px 0; font-size: .875rem; } .chips span { background: var(--hover); border-radius: 8px; padding: 3px 9px; }
 
   /* ------------------------------------------------ réglages (roue crantée) */
+  #confirmer { width: min(440px,92vw); height: fit-content; padding: 22px; gap: 14px; } #confirmer h2 { font-size: 1.25rem; }
+  #confirmer p { overflow-wrap: anywhere; } #confirmer form { display: flex; justify-content: flex-end; gap: 10px; }
+  #confirmer button { padding: 0 16px; min-height: 44px; border: 1px solid var(--line); font-weight: 600; }
+  #confirmer .danger { background: var(--err); color: var(--on); border-color: transparent; }
+  .plus { padding-left: 40px; font-size: .875rem; color: var(--ink2); }
   dialog { margin: auto; width: min(780px,94vw); height: min(600px,90vh); border: 1px solid var(--line); border-radius: 18px; background: var(--bg); color: var(--ink); padding: 0; }
   dialog[open] { display: flex; flex-direction: column; } dialog::backdrop { background: #0008; }
   .rhead { display: flex; align-items: center; justify-content: space-between; padding: 10px 12px 6px 22px; } .rhead h2 { font-size: 1.25rem; }
@@ -196,6 +201,7 @@
     <header>
       <button type="button" class="ib" id="tL" aria-label="Afficher ou masquer les projets"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M9 4v16"/></svg></button>
       <h1 id="titre"></h1>
+      <button type="button" class="ib" id="jeter" aria-label="Supprimer cette conversation" title="Supprimer cette conversation"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M6.5 7l1 13h9l1-13M10 11v5M14 11v5"/></svg></button>
       <button type="button" class="ib" id="tR" aria-label="Afficher ou masquer le panneau de droite"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M15 4v16"/></svg></button>
     </header>
     <div id="home">
@@ -221,6 +227,12 @@
   </div></aside>
 </div>
 <canvas id="orb" aria-hidden="true"></canvas>
+
+<dialog id="confirmer" aria-labelledby="conf-titre">
+  <h2 id="conf-titre">Supprimer cette conversation ?</h2>
+  <p>« <span id="conf-nom"></span> » sera effacée de ce PC. C'est définitif.</p>
+  <form method="dialog"><button value="non" autofocus>Garder</button><button value="oui" class="danger">Supprimer</button></form>
+</dialog>
 
 <dialog id="settings" aria-labelledby="set-title">
   <div class="rhead"><h2 id="set-title">Réglages</h2><button type="button" class="ib" id="set-close" aria-label="Fermer les réglages"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
@@ -718,30 +730,49 @@ function setNom(nom) {
 }
 
 /* ---------------------------------------------------------- conversations, rangées par projet (espace de travail) */
-// Elles vivent dans cette page ; le serveur garde de son côté le fil envoyé à Claude,
-// en mémoire : on peut en changer ou se reconnecter, mais pas recharger la page.
+// Le serveur garde de chacune le fil envoyé à Claude et la suite des événements
+// affichés ; à l'ouverture d'une conversation ancienne, la page rejoue ces derniers.
 let ENV = { espaces: [{ nom: "defaut", dossier: "", branche: null, mcp: [] }], defaut: "defaut", outils: [] };
 let CONVS = [], cid = null;
 const TACHES = new Map();      // id -> { task, conv, debut }
 const conv = () => CONVS.find((c) => c.id === cid);
 const projet = () => ENV.espaces.find((e) => e.nom === conv().espace) || ENV.espaces[0];
 
-function creerConv(espace) {
-  const vide = CONVS.find((c) => c.espace === espace && !c.fil.children.length);
-  if (vide) return vide;                                   // pas deux conversations vides côte à côte
-  const c = { id: Date.now().toString(36) + Math.random().toString(36).slice(2, 10), espace, titre: "",
-              fil: document.createElement("div"), ctx: null, rapports: [], moi: null, lui: null };
+function nouvelleConv(espace, id) {
+  const c = { id: id || Date.now().toString(36) + Math.random().toString(36).slice(2, 10), espace, titre: "",
+              fil: document.createElement("div"), aCharger: false, ctx: null, rapports: [], moi: null, lui: null };
   c.fil.className = "fil"; c.fil.hidden = true;
   feedEl.append(c.fil); filObs.observe(c.fil);
+  return c;
+}
+function creerConv(espace) {
+  const vide = CONVS.find((c) => c.espace === espace && !c.aCharger && !c.fil.children.length);
+  if (vide) return vide;                                   // pas deux conversations vides côte à côte
+  const c = nouvelleConv(espace);
   CONVS.unshift(c);
   return c;
 }
-function ouvrirConv(c) {
+let demande = 0;
+async function ouvrirConv(c) {
+  const ma = ++demande;
+  let vue = [];
+  if (c.aCharger) {
+    try {
+      const r = await fetch(`/api/conversations/${c.id}`);
+      if (!r.ok) throw new Error(r.status === 404 ? "conversation introuvable" : `erreur ${r.status}`);
+      vue = (await r.json()).vue;
+    } catch (err) {
+      statusEl.innerHTML = `<b class="ko">Conversation illisible</b> · ${esc(err.message)}`;
+      return;
+    }
+    if (ma !== demande) return;                            // une autre a été demandée entre-temps
+  }
   if (c.id !== cid) {
     const avant = conv();
     if (avant) { avant.fil.hidden = true; finirBulles(avant); }
     cid = c.id; c.fil.hidden = false;
     clearAudio();
+    if (c.aCharger) { c.aCharger = false; rejouer(vue); }
     send({ type: "conversation", id: c.id, espace: c.espace });
     if (avant) redessinerRapports();
   }
@@ -749,24 +780,64 @@ function ouvrirConv(c) {
   rafraichir(); auBas(true);
   if (!ws) setMode("idle");
 }
+function rejouer(vue) {
+  for (const ev of vue) {
+    try { ev.type === "task_started" ? suivreTache(ev.task, true) : handleEvent(ev); }
+    catch (err) { console.error(err); }                    // un événement abîmé ne cache pas les autres
+  }
+  finirBulles(conv());
+}
+async function chargerConvs() {
+  try {
+    const r = await fetch("/api/conversations");
+    if (!r.ok) return;
+    for (const d of await r.json()) {
+      if (CONVS.some((c) => c.id === d.id)) continue;
+      const c = nouvelleConv(d.espace, d.id);
+      c.titre = d.titre; c.aCharger = true;
+      CONVS.push(c);
+    }
+    rafraichir();
+  } catch (_) { /* serveur arrêté */ }
+}
+$("jeter").addEventListener("click", () => { $("conf-nom").textContent = conv().titre || "Sans titre"; $("confirmer").returnValue = ""; $("confirmer").showModal(); });
+$("confirmer").addEventListener("close", async () => {
+  if ($("confirmer").returnValue !== "oui") return;
+  const c = conv();
+  try {
+    const r = await fetch(`/api/conversations/${c.id}`, { method: "DELETE" });
+    if (!r.ok) throw new Error(`erreur ${r.status}`);
+  } catch (err) {
+    statusEl.innerHTML = `<b class="ko">Suppression impossible</b> · ${esc(err.message)}`;
+    return;
+  }
+  CONVS = CONVS.filter((x) => x !== c);
+  await ouvrirConv(creerConv(c.espace));
+  c.fil.remove();
+});
+const tout = new Set();        // projets dont la liste est dépliée en entier
 /* L'orbe est en grand tant qu'il n'y a ni connexion ni échange à lire ; ensuite, dans la saisie. */
 function rafraichir() {
   const c = conv();
   app.classList.toggle("accueil", !ws && !c.fil.children.length);
+  $("jeter").hidden = !c.fil.children.length;
   $("titre").textContent = app.classList.contains("accueil") ? "" : c.titre || "Nouvelle conversation";
   const actifs = new Set([...TACHES.values()].filter((x) => x.task.status === "running").map((x) => x.task.espace));
   $("tree").innerHTML = ENV.espaces.map((e) => {
     const ici = e.nom === c.espace;
-    const siennes = CONVS.filter((x) => x.espace === e.nom && (x.fil.children.length || x === c));
+    const siennes = CONVS.filter((x) => x.espace === e.nom && (x.aCharger || x.fil.children.length || x === c));
+    const montrees = tout.has(e.nom) ? siennes : siennes.filter((x, i) => i < 8 || x === c);
     return `<button type="button" class="row proj" data-p="${esc(e.nom)}" aria-expanded="${ici}" title="${esc(e.desc || e.dossier)}">${ICONES.dossier}<span>${esc(e.nom === "defaut" ? "Général" : e.nom)}</span>${actifs.has(e.nom) ? `<i role="img" aria-label="Tâche en cours"></i>` : ""}</button>`
-      + (ici ? siennes.map((x) => `<button type="button" class="row conv" data-c="${x.id}" aria-current="${x === c}"><span>${esc(x.titre || "Nouvelle conversation")}</span></button>`).join("") : "");
+      + (ici ? montrees.map((x) => `<button type="button" class="row conv" data-c="${x.id}" aria-current="${x === c}"><span>${esc(x.titre || "Nouvelle conversation")}</span></button>`).join("")
+        + (montrees.length < siennes.length ? `<button type="button" class="row plus" data-t="${esc(e.nom)}">Tout afficher (${siennes.length})</button>` : "") : "");
   }).join("");
   panneauDroit();
 }
 $("tree").addEventListener("click", (e) => {
   const b = e.target.closest("button");
   if (!b) return;
-  if (b.dataset.c) ouvrirConv(CONVS.find((c) => c.id === b.dataset.c));
+  if (b.dataset.t) { tout.add(b.dataset.t); rafraichir(); }
+  else if (b.dataset.c) ouvrirConv(CONVS.find((c) => c.id === b.dataset.c));
   else if (b.dataset.p !== conv().espace) ouvrirConv(CONVS.find((c) => c.espace === b.dataset.p) || creerConv(b.dataset.p));
 });
 $("new").addEventListener("click", () => { ouvrirConv(creerConv(conv().espace)); $("saisie").focus(); });
@@ -865,7 +936,7 @@ $("ask").addEventListener("submit", async (e) => {
   input.value = "";
 });
 document.addEventListener("keydown", (e) => {
-  if (e.key === "Escape" && ws && !setPanel.open) { clearAudio(); send({ type: "interrupt" }); }
+  if (e.key === "Escape" && ws && !document.querySelector("dialog[open]")) { clearAudio(); send({ type: "interrupt" }); }
 });
 
 /* ---------------------------------------------------------- fiches */
@@ -958,12 +1029,12 @@ function etatTache(x) {
   const s = Math.max(0, Math.round((x.fin || Date.now()) / 1000 - x.debut / 1000));
   return { running: `En cours, ${duree(s)}`, done: `Terminée en ${duree(s)}`, cancelled: "Annulée" }[x.task.status] || "Erreur";
 }
-function suivreTache(task) {
+function suivreTache(task, ancienne) {
   const c = conv(), el = document.createElement("details");
   el.innerHTML = `<summary>${ICONES.invite}<b></b><span class="st"></span></summary><div class="out"></div>`;
   el.querySelector("b").textContent = task.title;
   c.lui = null;
-  const x = { task, conv: c, debut: Date.now(), fin: null, fil: el, cote: document.createElement("div") };
+  const x = { task, conv: c, debut: ancienne ? task.started * 1000 : Date.now(), fin: ancienne && task.ended ? task.ended * 1000 : null, fil: el, cote: document.createElement("div") };
   x.cote.innerHTML = `<b></b>${ENV.espaces.length > 1 ? `<span class="small">${esc(task.espace)}</span>` : ""}<div><span class="st"></span><button type="button"></button></div>`;
   x.cote.querySelector("b").textContent = task.title;
   x.cote.querySelector("button").addEventListener("click", async () => {
@@ -972,7 +1043,8 @@ function suivreTache(task) {
     else { await fetch(`/api/task/${task.id}/cancel`, { method: "POST" }).catch(() => {}); releverTaches(); }
   });
   TACHES.set(task.id, x);
-  tasksEl.prepend(x.cote);
+  if (ancienne && task.status !== "running") x.retiree = true;   // terminée : elle reste dans le fil seulement
+  else tasksEl.prepend(x.cote);
   poser(el);
   peindreTache(x); rafraichir();
 }
@@ -1039,6 +1111,7 @@ async function chargerEnv() {
     const d = await r.json();
     const premiere = !ENV.modele;
     ENV = d;
+    if (premiere) await chargerConvs();
     if (premiere) for (const c of CONVS) if (!d.espaces.some((e) => e.nom === c.espace)) c.espace = d.defaut;
     rafraichir();
   } catch (_) { /* serveur arrêté : le panneau garde ses dernières valeurs */ }

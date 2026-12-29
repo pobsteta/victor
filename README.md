@@ -180,8 +180,11 @@ se lit en trois colonnes :
 - **à droite**, les tâches, le contexte utilisé, l'environnement (dossier,
   branche Git, modèle) et le harnais (permissions, serveurs MCP, outils).
 
-Les conversations vivent dans la page et dans la mémoire du serveur : se
-déconnecter ne les efface pas, recharger la page si.
+Tes conversations sont enregistrées sur ton PC, dans
+`~/.local/share/victor/conversations` : un fichier par conversation, avec tout ce
+que tu dis, les réponses et les résultats de tâches, en clair. La corbeille en
+haut de la page en supprime une. Pour ne rien écrire, mets
+`VICTOR_CONVERSATIONS=0` dans `.env`.
 
 ### Exemples de commandes vocales
 

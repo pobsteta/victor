@@ -5,6 +5,7 @@ from types import SimpleNamespace
 
 import pytest
 
+import conversations as cv
 import server as s
 
 
@@ -57,41 +58,62 @@ def test_jetons():
     assert s.jetons(u) == {"fixe": 5000, "conversation": 120}
 
 
-@pytest.mark.parametrize("v,attendu", [("a1-b_2", "a1-b_2"), ("", None), ("../x", None), ("x" * 65, None), (3, None)])
-def test_id_conversation(v, attendu):
-    assert s.id_conversation(v) == attendu
+@pytest.fixture
+def depot(tmp_path, monkeypatch):
+    d = cv.Conversations(tmp_path / "conv")
+    monkeypatch.setattr(s, "CONVERSATIONS", d)
+    return d
 
 
-def test_changer_de_conversation_garde_chaque_fil(monkeypatch):
-    monkeypatch.setattr(s, "FILS", {})
-
+def test_changer_de_conversation_garde_chaque_fil(depot):
     async def scenario():
         ses = s.Session(None, "un", "defaut")
-        ses._add_user([{"type": "text", "text": "bonjour"}])
-        await ses.changer_conversation("deux", "inconnu")
-        assert ses.history == [] and ses.espace is None
-        ses._add_user([{"type": "text", "text": "autre"}])
-        await ses.changer_conversation("un", "defaut")
+        for conv, texte in (("deux", "bonjour"), ("un", "autre")):
+            ses.emit({"type": "user_final", "text": texte})
+            ses._add_user([{"type": "text", "text": texte}])
+            await ses.changer_conversation(conv, "defaut")
         assert ses.history[0]["content"][0]["text"] == "bonjour"
+        assert ses.vue[0] == {"type": "user_final", "text": "bonjour"}
+        # après un redémarrage, tout est relu du disque
         assert s.Session(None, "deux").history[0]["content"][0]["text"] == "autre"
 
     asyncio.run(scenario())
+    assert {c["titre"] for c in s.api_conversations()} == {"bonjour", "autre"}
 
 
-def test_fils_bornes(monkeypatch):
-    monkeypatch.setattr(s, "FILS", {})
-
+def test_conversation_supprimee_reste_supprimee(depot):
     async def scenario():
-        ses = s.Session(None)
-        for i in range(s.MAX_FILS + 5):
-            ses.conv, ses.history = f"c{i}", [{"role": "user", "content": []}]
-            ses.garder_fil()
+        ses = s.Session(None, "un")
+        ses.emit({"type": "user_final", "text": "x"})
+        ses.garder_fil()
+        assert s.api_supprimer_conversation("un") == {"ok": True}
+        ses.garder_fil()
 
     asyncio.run(scenario())
-    assert len(s.FILS) == s.MAX_FILS and "c0" not in s.FILS
+    assert s.api_conversations() == []
+    with pytest.raises(s.HTTPException):
+        s.api_conversation("un")
 
 
-def test_note_projet_seulement_en_tete_et_a_plusieurs_espaces(monkeypatch):
+def test_tache_finie_sans_page_ouverte(depot, monkeypatch):
+    tache = {"id": "t1", "title": "T", "prompt": "privé", "espace": "defaut", "status": "running",
+             "output": "", "started": 1.0, "ended": None}
+    monkeypatch.setattr(s, "TASKS", {"t1": tache})
+
+    async def scenario():
+        ses = s.Session(None, "un")
+        ses.emit({"type": "task_started", "task": tache})
+        ses.garder_fil()
+
+    asyncio.run(scenario())
+    tache.update(status="done", output="fini", ended=2.0)
+    depot.finir_tache(tache["conv"], s.TASKS)
+    monkeypatch.setattr(s, "TASKS", {})
+    vue = s.api_conversation("un")["vue"]
+    assert vue[0]["task"]["output"] == "fini" and "prompt" not in vue[0]["task"]
+
+
+def test_note_projet_seulement_en_tete_et_a_plusieurs_espaces(depot, monkeypatch):
     async def scenario():
         ses = s.Session(None, "n", "defaut")
         assert ses.note_projet() == []
