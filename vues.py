@@ -243,7 +243,7 @@ async def _fabriquer(projet: str, type_vue: str, projet_dir: Path):
 
 
 async def _construire(projet: str, type_vue: str, projet_dir: Path):
-    cle = cle_sources(projet_dir, type_vue)
+    cle = await asyncio.to_thread(cle_sources, projet_dir, type_vue)
     parent = CACHE / projet
     parent.mkdir(parents=True, exist_ok=True)
     tmp = Path(tempfile.mkdtemp(prefix=f".{type_vue}-", dir=parent))

@@ -46,7 +46,9 @@ def noter(vue: list, evt: dict):
     elif genre == "task_started":
         vue.append({"type": genre, "task": resume_tache(evt["task"])})
     elif genre == "user_final" and evt.get("suite") and vue and vue[-1].get("type") == genre:
-        vue[-1] = {"type": genre, "text": evt["text"]}   # la phrase reprise après une pause
+        jointes = (vue[-1].get("pieces") or []) + (evt.get("pieces") or [])
+        vue[-1] = {"type": genre, "text": evt["text"],          # la phrase reprise après une pause
+                   **({"pieces": jointes} if jointes else {})}
     elif genre in ("user_final", "card", "report"):
         vue.append(evt)
     if len(vue) > MAX_VUE:
@@ -78,6 +80,9 @@ class Conversations:
         self.supprimees: set[str] = set()     # une session encore ouverte dessus ne doit pas les recréer
         self.verrou = threading.RLock()       # la fin d'une tâche écrit depuis son propre fil
 
+    def valide(self, id_) -> bool:
+        return id_valide(id_) is not None
+
     def _chemin(self, id_: str) -> Path:
         return self.dossier / f"{id_}.json"
 
@@ -99,7 +104,8 @@ class Conversations:
         if not id_valide(id_) or not vue:
             return
         premiere = next((e["text"] for e in vue if e.get("type") == "user_final"), "")
-        nom = titre(premiere) if premiere else ""
+        joint = next((p["nom"] for e in vue for p in e.get("pieces") or [] if p.get("nom")), "")
+        nom = titre(premiere or joint) if premiere or joint else ""
         with self.verrou:
             if id_ in self.supprimees:
                 return

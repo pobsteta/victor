@@ -122,6 +122,15 @@
   #ask:focus-within { border-color: var(--green); }
   #ask input { flex: 1; background: none; border: 0; outline: 0; font-size: 1rem; height: 48px; padding: 0 10px; }
   #ask input::placeholder { color: var(--ink2); }
+  #trombone { width: 44px; height: 44px; display: grid; place-items: center; flex: none; }
+  #trombone:hover { background: var(--hover); }
+  #attente, .pieces { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 8px; }
+  .pieces { justify-content: flex-end; }
+  .piece { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border: 1px solid var(--line); border-radius: 10px; background: var(--raise); font-size: .875rem; max-width: 100%; }
+  .piece img { width: 56px; height: 56px; object-fit: cover; border-radius: 6px; }
+  .piece span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 220px; }
+  .piece button { width: 28px; height: 28px; flex: none; }
+  #ask.depose, body.depose #ask { border: 2px dashed var(--green); }
   #envoyer { width: 44px; height: 44px; border-radius: 50%; background: var(--green); color: var(--on); display: grid; place-items: center; flex: none; }
 
   /* ------------------------------------------------ orbe : en grand à l'accueil, dans la saisie ensuite */
@@ -217,8 +226,11 @@
     <div id="feed" tabindex="0" aria-label="Conversation"></div>
     <div id="dock">
       <div id="status" role="status"></div>
+      <div id="attente" role="list" aria-label="Pièces à envoyer avec le prochain message" hidden></div>
       <form id="ask" autocomplete="off">
         <button type="button" class="slot" id="orbeSaisie"></button>
+        <button type="button" class="ib" id="trombone" aria-label="Joindre un fichier" title="Joindre une image, un PDF ou un fichier (5 par message ; image réduite à 3,75 Mo, PDF 10 Mo, autre 20 Mo)"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11l-8 8a5 5 0 0 1-7-7l9-9a3.500 3.500 0 0 1 5 5l-9 9a2 2 0 0 1-3-3l8-8"/></svg></button>
+        <input type="file" id="fichiers" multiple hidden>
         <input type="text" id="saisie">
         <button id="envoyer" aria-label="Envoyer"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6"/></svg></button>
       </form>
@@ -473,6 +485,7 @@ function majMicro() {
   if (micStream) micStream.getAudioTracks().forEach(t => t.enabled = !micCoupe);
   $("micro").setAttribute("aria-pressed", micCoupe);
   $("micro").disabled = !micStream;
+  if (orbMode === "listening") setMode(orbMode);
   panneauDroit();
 }
 function basculerMicro() {
@@ -550,6 +563,7 @@ async function start() {
     };
     ws = sock;
     if (cid !== ouverte) send({ type: "conversation", id: cid, espace: conv().espace });
+    annoncerAttente();
     if (large() && memo.lire("victor-droite") !== "0") app.classList.remove("noR");
     rafraichir();
     if (micro) addCard("Micro indisponible", micro, "warning");
@@ -741,7 +755,7 @@ let NOM = "VICTOR";
 const STATES = {
   idle: () => `Cliquez sur l'orbe pour ${conv().fil.children.length ? "vous reconnecter" : "vous connecter"}`,
   connecting: () => "<b>Connexion…</b>",
-  listening: () => "<b>À l'écoute</b>",
+  listening: () => micCoupe ? "<b>Micro coupé</b>" : "<b>À l'écoute</b>",
   thinking: () => "<b>Réflexion…</b>",
   speaking: () => `<b>${esc(NOM)} parle</b> · parlez ou appuyez sur Échap pour l'interrompre`,
 };
@@ -770,7 +784,7 @@ const projet = () => ENV.espaces.find((e) => e.nom === conv().espace) || ENV.esp
 
 function nouvelleConv(espace, id) {
   const c = { id: id || Date.now().toString(36) + Math.random().toString(36).slice(2, 10), espace, titre: "",
-              fil: document.createElement("div"), aCharger: false, ctx: null, rapports: [], moi: null, lui: null };
+              fil: document.createElement("div"), attente: [], aCharger: false, ctx: null, rapports: [], moi: null, lui: null };
   c.fil.className = "fil"; c.fil.hidden = true;
   feedEl.append(c.fil); filObs.observe(c.fil);
   return c;
@@ -804,6 +818,7 @@ async function ouvrirConv(c) {
     clearAudio();
     if (c.aCharger) { c.aCharger = false; rejouer(vue); }
     send({ type: "conversation", id: c.id, espace: c.espace });
+    annoncerAttente();
     if (avant) redessinerRapports();
   }
   if (etroit()) app.classList.add("noL");
@@ -935,7 +950,7 @@ function handleEvent(ev) {
     case "state": setMode(ev.state); break;
     case "ear": setEar(ev.open); break;
     case "user_partial": dire(ev.text, false, ev.suite); break;
-    case "user_final": dire(ev.text, true, ev.suite); break;
+    case "user_final": direFinal(ev); break;
     case "assistant_text": repondre(ev.delta); break;
     case "assistant_break":
     case "assistant_done": conv().lui = null; break;
@@ -968,15 +983,114 @@ function handleEvent(ev) {
 $("ask").addEventListener("submit", async (e) => {
   e.preventDefault();
   const input = $("saisie"), text = input.value.trim();
-  if (!text) return;
+  await depots;                              // les pièces encore en route partent avec
+  const jointes = conv().attente.map((p) => p.id);
+  if (!text && !jointes.length) return;
   if (!ws) await start();
   if (!ws) return;
   clearAudio();
-  send({ type: "text", text });
+  send({ type: "text", text, pieces: jointes });
   input.value = "";
 });
 document.addEventListener("keydown", (e) => {
   if (e.key === "Escape" && ws && !document.querySelector("dialog[open]")) { clearAudio(); send({ type: "interrupt" }); }
+});
+
+/* ---------------------------------------------------------- pièces jointes */
+// Déposées dès leur ajout : le serveur les joint au prochain message, tapé ou dicté.
+const COTE_MAX = 2000, IMAGE_MAX = 15 * 1024 * 1024 / 4, PAR_MESSAGE = 5;
+const VICTOR = { "X-Victor": "piece" };
+let depots = Promise.resolve();
+const taille = (n) => n < 1048576 ? `${Math.max(1, Math.round(n / 1024))} Ko` : `${(n / 1048576).toFixed(1).replace(".", ",")} Mo`;
+const avis = (texte) => { statusEl.innerHTML = `<b class="ko">Pièce refusée</b> · ${esc(texte)}`; };
+function annoncerAttente() { send({ type: "pieces", ids: conv().attente.map((p) => p.id) }); peindreAttente(); }
+function vignette(c, p) {
+  const el = document.createElement("div"); el.className = "piece"; el.setAttribute("role", "listitem");
+  if (p.genre === "image") {   // lue par fetch : la route refuse une simple balise
+    const img = document.createElement("img"); img.alt = `Image jointe : ${p.nom}`; el.append(img);
+    fetch(`/api/conversations/${c.id}/pieces/${p.id}`, { headers: VICTOR })
+      .then((r) => r.ok ? r.blob() : Promise.reject(r.status))
+      .then((b) => { img.onload = () => URL.revokeObjectURL(img.src); img.src = URL.createObjectURL(b); })
+      .catch(() => img.remove());
+  }
+  const nom = document.createElement("span"); nom.textContent = `${p.nom} · ${taille(p.taille)}`; el.append(nom);
+  return el;
+}
+function peindreAttente() {
+  const c = conv(), zone = $("attente");
+  zone.replaceChildren(...c.attente.map((p) => {
+    const el = vignette(c, p), x = document.createElement("button");
+    x.type = "button"; x.textContent = "✕"; x.setAttribute("aria-label", `Retirer ${p.nom}`);
+    x.addEventListener("click", () => {
+      c.attente = c.attente.filter((q) => q !== p); annoncerAttente(); $("saisie").focus();
+      fetch(`/api/conversations/${c.id}/pieces/${p.id}`, { method: "DELETE", headers: VICTOR }).catch(() => {});
+    });
+    el.append(x); return el;
+  }));
+  zone.hidden = !c.attente.length;
+}
+// Image trop grande (octets ou pixels) : redessinée plus petite. Un GIF animé perd son mouvement, comme à l'API.
+async function reduire(f) {
+  if (!/^image\/(png|jpeg|webp|gif)$/.test(f.type)) return f;
+  const img = await createImageBitmap(f).catch(() => null);
+  if (!img || (Math.max(img.width, img.height) <= COTE_MAX && f.size <= IMAGE_MAX)) return f;
+  let k = Math.min(1, COTE_MAX / Math.max(img.width, img.height)), type = f.type === "image/jpeg" ? f.type : "image/png";
+  for (let essai = 0; essai < 6; essai++) {
+    const toile = document.createElement("canvas");
+    toile.width = Math.max(1, Math.round(img.width * k)); toile.height = Math.max(1, Math.round(img.height * k));
+    const g = toile.getContext("2d");
+    g.drawImage(img, 0, 0, toile.width, toile.height);
+    const b = await new Promise((res) => toile.toBlob(res, type, .85));
+    if (b && b.size <= IMAGE_MAX) return new File([b], f.name, { type: b.type });
+    if (type === "image/png") type = "image/webp"; else k *= .7;
+  }
+  return f;
+}
+function joindre(liste) {
+  const c = conv(), fichiers = [...liste];
+  depots = depots.then(async () => {
+    for (const f of fichiers) {
+      if (c.attente.length >= PAR_MESSAGE) { avis(`${PAR_MESSAGE} pièces au plus par message`); break; }
+      try {
+        const envoi = await reduire(f);
+        const r = await fetch(`/api/conversations/${c.id}/pieces?nom=${encodeURIComponent(f.name || "capture.png")}`,
+          { method: "POST", headers: { ...VICTOR, "Content-Type": "application/octet-stream" }, body: envoi });
+        const d = await r.json().catch(() => ({}));
+        if (!r.ok) throw new Error(d.detail || `erreur ${r.status}`);
+        c.attente.push(d);
+        if (c === conv()) annoncerAttente();
+      } catch (err) { avis(err.message); }
+    }
+  });
+  return depots;
+}
+function direFinal(ev) {
+  const c = conv(), jointes = ev.pieces || [];
+  if (ev.text) dire(ev.text, true, ev.suite);
+  if (!jointes.length) return;
+  const zone = document.createElement("div"); zone.className = "pieces"; zone.setAttribute("role", "list");
+  zone.append(...jointes.map((p) => vignette(c, p)));
+  poser(zone, c); c.lui = null;
+  if (!c.titre) { c.titre = titreDe(jointes[0].nom); rafraichir(); }
+  c.attente = c.attente.filter((p) => !jointes.some((q) => q.id === p.id));
+  peindreAttente();
+}
+$("trombone").addEventListener("click", () => $("fichiers").click());
+$("fichiers").addEventListener("change", (e) => { joindre(e.target.files); e.target.value = ""; $("saisie").focus(); });
+document.addEventListener("paste", (e) => {
+  const fichiers = e.clipboardData ? [...e.clipboardData.files] : [];
+  // Du texte (copié d'un tableur, il vient aussi en image) reste du texte.
+  if (!fichiers.length || e.clipboardData.getData("text/plain") || document.querySelector("dialog[open]")) return;
+  e.preventDefault(); joindre(fichiers);
+});
+const porteFichiers = (e) => e.dataTransfer && [...e.dataTransfer.types].includes("Files");
+document.addEventListener("dragover", (e) => { if (porteFichiers(e)) { e.preventDefault(); document.body.classList.add("depose"); } });
+document.addEventListener("dragleave", (e) => { if (!e.relatedTarget) document.body.classList.remove("depose"); });
+document.addEventListener("drop", (e) => {
+  document.body.classList.remove("depose");
+  if (!porteFichiers(e)) return;
+  e.preventDefault();                                   // le navigateur n'ouvre pas le fichier
+  joindre(e.dataTransfer.files);
 });
 
 /* ---------------------------------------------------------- fiches */
