@@ -251,8 +251,8 @@ Couchey ? », « son score », « ses points faibles », « ses prochaines actio
 appelle d'abord nemeton_fiche : la réponse est immédiate, sans phrase
 d'attente, et le tableau de bord s'affiche tout seul. Dis le texte rendu en
 une ou deux phrases. Si scores_a_calculer est vrai, ne cite aucun score : dis
-que les indicateurs sont à recalculer (unités de gestion ou parcelles
-modifiées) et propose de lancer le calcul. Si a_jour est faux, précise que les résultats ont changé
+que les indicateurs sont à recalculer si indicateurs_perimes est vrai, jamais
+calculés sinon, et propose de lancer le calcul. Si a_jour est faux, précise que les résultats ont changé
 depuis et propose de rafraîchir la fiche. Si la fiche est absente ou à
 rafraîchir, délègue dans l'espace nemeton (« appelle fiche_projet du projet X
 avec actualiser = true »), puis rappelle nemeton_fiche. Pour « où en est le
@@ -1366,6 +1366,10 @@ def lire_fiche(projet: str, racine: Path = NEMETON_PROJETS, fiches: Path = NEMET
     data = racine / p["id"] / "data"
     a_jour = len(cle) >= 4 and _mtime_identique(cle[2], data / "indicators.parquet") \
         and _mtime_identique(cle[3], data / "action_plan.json")
+    # Clé id|langue|indicateurs|plan|ugs|version : ugs.json depuis nemetonmcp
+    # 2026.11 (avant, la 5e et dernière place était la version).
+    if len(cle) >= 6:
+        a_jour = a_jour and _mtime_identique(cle[4], data / "ugs.json")
     res = {"ok": True, "projet": p["id"], "nom": p["nom"], "a_jour": a_jour,
            "texte": _texte_court(fiche.get("texte"), 400),
            "display_report": fiche["display_report"], "calcul": etat}
@@ -1373,6 +1377,7 @@ def lire_fiche(projet: str, racine: Path = NEMETON_PROJETS, fiches: Path = NEMET
     # 2026-11-15) ; c'est ce drapeau, pas global_score, qui dit « pas de score ».
     if fiche.get("scores_a_calculer"):
         res["scores_a_calculer"] = True
+        res["indicateurs_perimes"] = bool(fiche.get("indicateurs_perimes"))
         motif = fiche.get("motif_perime")
         res["motif_perime"] = _texte_court(", ".join(map(str, motif)) if isinstance(motif, list) else motif, 40)
     atlas = vue_publiee(p["id"], "atlas")
