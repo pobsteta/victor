@@ -250,10 +250,14 @@ Voie rapide : pour une question de lecture sur un projet (« où en est
 Couchey ? », « son score », « ses points faibles », « ses prochaines actions »),
 appelle d'abord nemeton_fiche : la réponse est immédiate, sans phrase
 d'attente, et le tableau de bord s'affiche tout seul. Dis le texte rendu en
-une ou deux phrases. Si scores_a_calculer est vrai, ne cite aucun score : dis
-que les indicateurs sont à recalculer si indicateurs_perimes est vrai, jamais
-calculés sinon, et propose de lancer le calcul. Si a_jour est faux, précise que les résultats ont changé
-depuis et propose de rafraîchir la fiche. Si la fiche est absente ou à
+une ou deux phrases. a_jour prime : s'il est faux, dis que les unités de
+gestion ont changé depuis la fiche si seules_ugf_modifiees est vrai, sinon que
+les résultats ou les unités de gestion ont changé, propose de rafraîchir la
+fiche, et ne dis pas que les indicateurs sont à recalculer ou jamais calculés,
+même si le texte le dit. Si scores_a_calculer est vrai, ne cite aucun score ;
+si de plus a_jour est vrai, dis que les indicateurs sont à recalculer
+(indicateurs_perimes vrai) ou jamais calculés (faux) et propose de lancer le
+calcul. Si la fiche est absente ou à
 rafraîchir, délègue dans l'espace nemeton (« appelle fiche_projet du projet X
 avec actualiser = true »), puis rappelle nemeton_fiche. Pour « où en est le
 calcul de X », appelle nemeton_etat plutôt que de déléguer. La voie rapide
@@ -1353,8 +1357,8 @@ def vue_publiee(projet_id: str, type_vue: str = "atlas") -> dict | None:
 def lire_fiche(projet: str, racine: Path = NEMETON_PROJETS, fiches: Path = NEMETON_FICHES) -> dict:
     """Fiche d'un projet : texte à dire, bloc display_report, état du calcul.
 
-    a_jour est faux quand les indicateurs ou le plan ont changé depuis la fiche :
-    elle reste lisible, mais il faut la faire refaire."""
+    a_jour est faux quand les indicateurs, le plan ou les unités de gestion ont
+    changé depuis la fiche : elle reste lisible, mais il faut la faire refaire."""
     p = resoudre_projet(projet, racine)
     if "id" not in p:
         return {"ok": False, **p}
@@ -1368,15 +1372,20 @@ def lire_fiche(projet: str, racine: Path = NEMETON_PROJETS, fiches: Path = NEMET
         and _mtime_identique(cle[3], data / "action_plan.json")
     # Clé id|langue|indicateurs|plan|ugs|version : ugs.json depuis nemetonmcp
     # 2026.11 (avant, la 5e et dernière place était la version).
-    if len(cle) >= 6:
-        a_jour = a_jour and _mtime_identique(cle[4], data / "ugs.json")
+    ugf_changees = len(cle) >= 6 and not _mtime_identique(cle[4], data / "ugs.json")
+    seules_ugf = a_jour and ugf_changees
+    a_jour = a_jour and not ugf_changees
     res = {"ok": True, "projet": p["id"], "nom": p["nom"], "a_jour": a_jour,
            "texte": _texte_court(fiche.get("texte"), 400),
            "display_report": fiche["display_report"], "calcul": etat}
+    if seules_ugf:
+        res["seules_ugf_modifiees"] = True
     # nemetonmcp 2026.11.3 : fiche d'un projet sans indicateurs à jour (brief
     # 2026-11-15) ; c'est ce drapeau, pas global_score, qui dit « pas de score ».
     if fiche.get("scores_a_calculer"):
         res["scores_a_calculer"] = True
+    # La raison de l'absence de scores ne vaut que pour une fiche à jour.
+    if fiche.get("scores_a_calculer") and a_jour:
         res["indicateurs_perimes"] = bool(fiche.get("indicateurs_perimes"))
         motif = fiche.get("motif_perime")
         res["motif_perime"] = _texte_court(", ".join(map(str, motif)) if isinstance(motif, list) else motif, 40)

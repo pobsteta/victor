@@ -385,3 +385,34 @@ def test_lire_fiche_sans_scores_dit_s_ils_sont_perimes(tmp_path, perimes, motif)
     assert r["a_jour"] and r["scores_a_calculer"]
     assert r["indicateurs_perimes"] is perimes
     assert r["motif_perime"] == motif
+
+
+def test_lire_fiche_perimee_ne_donne_plus_la_raison_de_l_absence_de_scores(tmp_path):
+    d, _ = fiche_factice(tmp_path, scores=False)
+    # Premier calcul terminé, fiche pas encore refaite.
+    (d / "data" / "indicators.parquet").write_text("x", encoding="utf-8")
+    r = lire(tmp_path)
+    assert r["a_jour"] is False and r["scores_a_calculer"]
+    assert "indicateurs_perimes" not in r and "motif_perime" not in r
+
+
+@pytest.mark.parametrize("modifies, seules", [
+    (["ugs.json"], True),
+    (["indicators.parquet"], False),
+    (["ugs.json", "action_plan.json"], False),
+])
+def test_lire_fiche_signale_quand_seules_les_ugf_ont_change(tmp_path, modifies, seules):
+    d, _ = fiche_factice(tmp_path)
+    for nom in modifies:
+        os.utime(d / "data" / nom, (1_700_000_500, 1_700_000_500))
+    assert lire(tmp_path).get("seules_ugf_modifiees", False) is seules
+
+
+def test_lire_fiche_ancienne_cle_a_cinq_parties(tmp_path):
+    d, _ = fiche_factice(tmp_path)
+    f = tmp_path / "fiches" / "p1" / "fiche.json"
+    fiche = json.loads(f.read_text(encoding="utf-8"))
+    fiche["cle"] = "p1|fr|1700000000|1700000000|2026.11.3"
+    f.write_text(json.dumps(fiche), encoding="utf-8")
+    os.utime(d / "data" / "ugs.json", (1_700_000_500, 1_700_000_500))
+    assert lire(tmp_path)["a_jour"] is True
