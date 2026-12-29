@@ -2,377 +2,301 @@
 <html lang="fr">
 <head>
 <meta charset="utf-8">
-<title>V.I.C.T.O.R.</title>
+<title>VICTOR</title>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Rajdhani:wght@400;500;600;700&family=Share+Tech+Mono&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;600;700&family=Source+Serif+4:opsz,wght@8..60,400;8..60,500&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="https://unpkg.com/gridjs/dist/theme/mermaid.min.css">
 <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/dompurify@3/dist/purify.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/apexcharts"></script>
 <script src="https://unpkg.com/gridjs/dist/gridjs.umd.js"></script>
 <style>
-  /* Palette unique « sous-bois au petit matin » : tons désaturés, contrastes doux,
-     ni noir pur ni blanc pur, pour un écran reposant. RGB sans parenthèses → rgba(var(--x), a). */
+  /* Palette « sous-bois » : light-dark(clair, sombre), suivie par data-theme sur <html>
+     (réglage Affichage) ou, à défaut, par le système. */
   :root {
-    --a1: 156,190,164;  --a2: 196,176,132;  --deep: 14,22,17;
-    --bg: #0c130f; --glow: rgba(70,100,80,.22);
-    --cyan: rgb(var(--a1)); --cyan-dim: #5d7a66; --amber: rgb(var(--a2));
-    --text: #dde6df; --text2: #b4c4b8; --dim: #71877a; --ok: #a8cf8e; --err: #d9826f;
-    --core: 236,243,238; --core-dark: 18,28,22;
-    --s1: #7fae8c; --s2: #c49a5a; --s3: #7f9fb8;
+    color-scheme: light dark;
+    --bg: light-dark(#fbfcf9,#121a15); --side: light-dark(#eef2ea,#0d140f); --raise: light-dark(#ffffff,#1b2520);
+    --ink: light-dark(#1a2a20,#e3ebe4); --ink2: light-dark(#4c5f52,#a9baad); --line: light-dark(#d8e0d3,#28352d);
+    --hover: light-dark(#e0e8da,#1c2821); --green: light-dark(#2f6b48,#9cbea4); --on: light-dark(#ffffff,#0d140f);
+    --amber: light-dark(#8a5a10,#d8b36c); --err: light-dark(#b03a26,#e58f7d); --ok: light-dark(#2f6b48,#a8cf8e);
+    --fib: light-dark(#2f6b48,#f2ebd6); --fib2: light-dark(#148070,#82d6be);
+    --s1: light-dark(#2f6b48,#7fae8c); --s2: light-dark(#a86a16,#c49a5a); --s3: light-dark(#3f6f94,#7f9fb8);
+    --serif: "Source Serif 4", Georgia, serif; --sans: "Hanken Grotesk", system-ui, sans-serif;
+    --mono: ui-monospace, "Cascadia Code", Menlo, Consolas, monospace;
   }
-  :root {
-    --fs: 1;   /* taille du texte de toute l'interface (boutons A− / A+) */
-    --side: calc(340px * min(var(--fs), 1.35));
-    --panel: rgba(var(--deep),.78); --line: rgba(var(--a1),.18);
-    --font-hud: "Rajdhani", sans-serif; --font-mono: "Share Tech Mono", monospace;
-  }
-  * { box-sizing: border-box; margin: 0; padding: 0; }
-  body {
-    background:
-      radial-gradient(1100px 650px at 50% 38%, var(--glow) 0%, transparent 60%),
-      var(--bg);
-    color: var(--text); font-family: var(--font-hud);
-    height: 100vh; overflow: hidden; display: flex;
-  }
-  /* fond : courbes de niveau (dessinées en JS sur ce canvas) */
-  #topo { position: fixed; inset: 0; z-index: -1; pointer-events: none; }
-  /* subtle vignette */
-  body::after {
-    content: ""; position: fixed; inset: 0; pointer-events: none;
-    box-shadow: inset 0 0 220px rgba(0,0,0,.55);
-  }
+  :root[data-theme=light] { color-scheme: light; } :root[data-theme=dark] { color-scheme: dark; }
+  * { box-sizing: border-box; min-width: 0; margin: 0; }
+  [hidden] { display: none !important; }
+  html, body { height: 100%; }
+  body { background: var(--bg); color: var(--ink); font: 1rem/1.5 var(--sans); overflow: hidden; }
+  button, input, select { font: inherit; color: inherit; }
+  button { background: none; border: 0; cursor: pointer; border-radius: 10px; padding: 0; }
+  :focus-visible { outline: 2px solid var(--green); outline-offset: 2px; }
+  svg.i { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+  .small { font-size: .875rem; color: var(--ink2); }
 
-  /* ------------------------------------------------ HUD chrome */
-  .corner { position: fixed; width: 46px; height: 46px; pointer-events: none; z-index: 5; }
-  .corner::before { content: ""; position: absolute; inset: 0; border: 2px solid var(--cyan); opacity: .55; }
-  .corner.tl { top: 14px; left: 14px; } .corner.tl::before { border-right: 0; border-bottom: 0; }
-  .corner.tr { top: 14px; right: calc(var(--side) + 18px); } .corner.tr::before { border-left: 0; border-bottom: 0; }
-  .corner.bl { bottom: 14px; left: 14px; } .corner.bl::before { border-right: 0; border-top: 0; }
-  .corner.br { bottom: 14px; right: calc(var(--side) + 18px); } .corner.br::before { border-left: 0; border-top: 0; }
+  #app { height: 100%; display: grid; grid-template-columns: 264px minmax(0,1fr) 320px; transition: grid-template-columns .5s ease; position: relative; overflow: hidden; }
+  #app.noR { grid-template-columns: 264px minmax(0,1fr) 0px; }
+  #app.noL { grid-template-columns: 0px minmax(0,1fr) 320px; }
+  #app.noL.noR { grid-template-columns: 0px minmax(0,1fr) 0px; }
+  #app > aside { background: var(--side); overflow: hidden auto; height: 100%; }
+  #app > aside > div { padding: 14px; min-height: 100%; display: flex; flex-direction: column; }
+  #L > div { width: 264px; } #R > div { width: 320px; }
+  .noL #L, .noR #R { visibility: hidden; }
 
-  #topbar {
-    position: fixed; top: 20px; left: 80px; right: calc(var(--side) + 80px); z-index: 5;
-    display: flex; justify-content: space-between; align-items: center;
-    font-family: var(--font-mono); font-size: calc(11px * var(--fs)); color: var(--dim);
-    letter-spacing: .28em; text-transform: uppercase;
-  }
-  #fontctl { display: flex; align-items: center; gap: 6px; letter-spacing: .08em; }
-  #fontctl button {
-    min-width: calc(34px * min(var(--fs), 1.3)); height: calc(26px * min(var(--fs), 1.3)); padding: 0 8px; cursor: pointer;
-    background: rgba(var(--deep),.6); color: var(--text); border: 1px solid var(--line);
-    font-family: var(--font-hud); font-size: calc(14px * min(var(--fs), 1.3)); font-weight: 600; letter-spacing: 0;
-  }
-  #fontctl button:hover { border-color: var(--cyan); color: var(--cyan); }
-  #fontctl button:focus-visible { outline: 2px solid var(--cyan); outline-offset: 2px; }
-  #fontctl button:disabled { opacity: .35; cursor: default; }
-  #fs-val { min-width: 42px; text-align: center; }
-  #fullscreen { margin-right: 8px; }
-  #fullscreen[aria-pressed="true"] { border-color: var(--cyan); color: var(--cyan); }
-  #topbar .sys { color: var(--cyan); text-shadow: 0 0 12px rgba(var(--a1),.8); }
-  #clock { color: var(--amber); }
+  /* ------------------------------------------------ gauche : projets et conversations */
+  #nom { font-weight: 700; font-size: 1.125rem; padding: 4px 6px 12px; }
+  .row { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 40px; padding: 6px 10px; text-align: left; }
+  .row:hover, .ib:hover { background: var(--hover); }
+  .row > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; }
+  #new { background: var(--raise); border: 1px solid var(--line); margin-bottom: 18px; font-weight: 600; min-height: 44px; }
+  #L h2 { font-size: .875rem; font-weight: 600; color: var(--ink2); padding: 0 10px 6px; }
+  .proj { font-weight: 600; }
+  .proj i { width: 8px; height: 8px; border-radius: 50%; background: var(--amber); animation: bl 1.2s infinite alternate; }
+  @keyframes bl { to { opacity: .25; } }
+  .conv { padding-left: 40px; color: var(--ink2); font-size: .9375rem; min-height: 36px; }
+  .conv[aria-current=true] { background: var(--hover); color: var(--ink); font-weight: 500; }
+  .foot { margin-top: auto; padding-top: 16px; }
+  .ib { width: 44px; height: 44px; display: grid; place-items: center; flex: none; font-weight: 600; }
 
-  /* Colonne des fiches : un quart de la scène au plus, quel que soit le zoom ;
-     le texte dit par VICTOR se cale entre elle et son symétrique à droite. */
-  #stage { --fsc: min(var(--fs), 1.3); --cardsw: min(calc(300px * var(--fsc)), 24%); }
-  #stage { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; position: relative; }
-  #orb { width: min(62vh, 580px); height: min(62vh, 580px); margin: -50px 0 -40px; cursor: pointer; filter: drop-shadow(0 0 35px rgba(var(--a1),.25)); }
-  #status {
-    margin-top: 6px; letter-spacing: .45em; text-transform: uppercase;
-    font-size: calc(12px * var(--fs)); font-weight: 600; color: var(--dim); font-family: var(--font-mono);
-  }
-  #status b { color: var(--cyan); font-weight: 600; text-shadow: 0 0 14px rgba(var(--a1),.9); }
-  #hint { position: absolute; bottom: 22px; font-size: calc(11px * var(--fs)); color: var(--dim); font-family: var(--font-mono); letter-spacing: .2em; }
-  #transcript {
-    position: absolute; top: 54px; left: calc(34px + var(--cardsw) + 24px); right: calc(34px + var(--cardsw) + 24px);
-    text-align: center; font-size: calc(15px * var(--fs)); font-weight: 500;
-    color: var(--text2); min-height: 22px; text-shadow: 0 0 18px rgba(var(--a1),.35);
-  }
+  /* ------------------------------------------------ centre : la conversation */
+  main { display: flex; flex-direction: column; height: 100%; overflow: hidden; }
+  main > header { display: flex; align-items: center; gap: 4px; padding: 6px 10px; min-height: 56px; }
+  main > header h1 { font-size: 1rem; font-weight: 600; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding-left: 6px; }
+  #feed { flex: 1; overflow-y: auto; padding: 12px 24px 32px; min-height: 0; }
+  .fil { max-width: 720px; margin: auto; display: flex; flex-direction: column; gap: 22px; }
+  .u { align-self: flex-end; max-width: 82%; background: var(--hover); padding: 10px 16px; border-radius: 18px 18px 4px 18px; overflow-wrap: anywhere; }
+  .u.partiel { color: var(--ink2); font-style: italic; }
+  .v { font: 400 1.125rem/1.6 var(--serif); max-width: 66ch; overflow-wrap: anywhere; }
+  .coupure { text-align: center; }
+  .etape { border: 1px solid var(--line); border-radius: 12px; font-size: .9375rem; }
+  .etape summary { display: flex; gap: 10px; align-items: center; padding: 10px 14px; cursor: pointer; list-style: none; min-height: 44px; }
+  .etape summary b { font-weight: 600; flex: 1; }
+  summary::-webkit-details-marker { display: none; }
+  .out { font: .8125rem/1.5 var(--mono); color: var(--ink2); white-space: pre-wrap; overflow-wrap: anywhere; overflow: auto; }
+  .etape .out { padding: 0 14px 12px 44px; max-height: 22em; }
+  .st { color: var(--ink2); font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .running .st { color: var(--amber); } .error .st { color: var(--err); }
 
-  #transcript.user { color: var(--dim); font-style: italic; }
-  #ask { margin-top: 18px; width: min(calc(420px * var(--fs)), 80%); }
-  #ask input {
-    width: 100%; background: rgba(var(--deep),.6); border: 1px solid var(--line);
-    border-bottom: 2px solid var(--cyan-dim); color: var(--text); padding: 8px 12px;
-    font-family: var(--font-mono); font-size: calc(13px * var(--fs)); letter-spacing: .04em; outline: none;
-  }
-  #ask input:focus { border-bottom-color: var(--cyan); box-shadow: 0 6px 18px -10px rgba(var(--a1),.6); }
-  #ask input::placeholder { color: var(--dim); }
-
-  /* ------------------------------------------------ display cards (HUD holograms) */
-  #cards {
-    position: absolute; top: 96px; left: 34px; bottom: 30px; width: var(--cardsw);
-    display: flex; flex-direction: column; gap: 14px; overflow-y: auto;
-    pointer-events: none; scrollbar-width: none; z-index: 4;
-  }
-  .card {
-    pointer-events: auto; position: relative;
-    background: linear-gradient(135deg, rgba(var(--a1),.10), rgba(var(--deep),.85) 45%);
-    border: 1px solid var(--line); border-left: 3px solid var(--cyan);
-    padding: 12px 14px 12px 16px; backdrop-filter: blur(6px);
-    clip-path: polygon(0 0, calc(100% - 16px) 0, 100% 16px, 100% 100%, 0 100%);
-    animation: materialize .45s cubic-bezier(.2,.9,.3,1);
-    box-shadow: 0 0 24px rgba(var(--a1),.10), inset 0 0 30px rgba(var(--a1),.04);
-  }
-  @keyframes materialize {
-    0% { transform: translateX(-24px) skewX(-4deg); opacity: 0; filter: brightness(3); }
-    60% { filter: brightness(1.6); }
-    100% { transform: none; opacity: 1; filter: none; }
-  }
-  .card.warning { border-left-color: var(--amber); }
-  .card.result { border-left-color: var(--ok); }
-  .card h3 {
-    font-size: calc(12px * var(--fsc)); letter-spacing: .3em; text-transform: uppercase; font-weight: 700;
-    color: var(--cyan); margin-bottom: 8px; font-family: var(--font-mono);
-    display: flex; justify-content: space-between; align-items: baseline;
-  }
-  .card h3 > span:first-child { cursor: pointer; }
-  .card h3 > span:first-child::before { content: "▾ "; color: var(--dim); }
-  .card.repliee h3 > span:first-child::before { content: "▸ "; }
-  .card.repliee { padding-top: 8px; padding-bottom: 8px; animation: none; }
-  .card.repliee h3 { margin-bottom: 0; }
-  .card.repliee .body, .card.repliee .clip { display: none; }
-  .card.warning h3 { color: var(--amber); } .card.result h3 { color: var(--ok); }
-  .card h3 .x { cursor: pointer; color: var(--dim); font-size: calc(13px * var(--fsc)); letter-spacing: 0; }
-  .card h3 .x:hover { color: var(--err); }
-  .card .body { font-size: calc(14px * var(--fsc)); line-height: 1.5; color: var(--text); white-space: pre-wrap; word-break: break-word; }
-  .card .body code {
-    font-family: var(--font-mono); font-size: calc(12.5px * var(--fsc)); color: var(--amber);
-    background: rgba(var(--a2),.08); padding: 1px 5px; border-radius: 2px;
-  }
-  .card .body ul { margin: 4px 0 0 16px; }
-  /* HTML produit par marked : les retours à la ligne entre balises ne doivent pas
-     devenir des lignes vides (sinon grands blancs entre les puces) */
-  .card .body.md { white-space: normal; }
-  .card .body.md > * + * { margin-top: 6px; }
-  .card .body.md ul, .card .body.md ol { margin: 4px 0 0 18px; }
-  .card .body.md li + li { margin-top: 2px; }
-  .card.code .body { font-family: var(--font-mono); font-size: calc(12px * var(--fsc)); color: var(--text2); }
-  .card .body pre { white-space: pre-wrap; margin: 4px 0; }
-  .clip { display: flex; gap: 6px; margin: 2px 0 8px; white-space: normal; }
-  .clip button {
-    cursor: pointer; padding: 2px 8px; font-family: var(--font-mono); font-size: calc(11px * var(--fsc));
-    background: rgba(var(--deep),.6); color: var(--dim); border: 1px solid var(--line);
-  }
-  .clip button:hover:not(:disabled) { color: var(--cyan); border-color: var(--cyan); }
+  .card, .rep { background: var(--raise); border: 1px solid var(--line); border-radius: 14px; padding: 14px 18px; }
+  .card h3, .rep h3 { font-size: 1rem; margin-bottom: 8px; }
+  .card.warning h3 { color: var(--amber); }
+  .card.lancement { background: none; border: 0; padding: 0; display: flex; gap: 8px; color: var(--ink2); font-size: .9375rem; }
+  .card.lancement h3 { display: none; }
+  .md { overflow-wrap: anywhere; overflow-x: auto; }
+  .body:not(.md) { white-space: pre-wrap; overflow-wrap: anywhere; }
+  .md > * + * { margin-top: 8px; } .md ul, .md ol { padding-left: 20px; } .md li + li { margin-top: 2px; }
+  .md h1, .md h2, .md h3 { font-size: 1.0625rem; }
+  .md table { border-collapse: collapse; } .md th, .md td { border: 1px solid var(--line); padding: 5px 10px; font-size: .9375rem; text-align: left; }
+  .md code, .code .body { font-family: var(--mono); font-size: .875rem; }
+  .md :not(pre) > code { background: var(--hover); padding: 1px 5px; border-radius: 5px; }
+  .md pre { white-space: pre-wrap; background: var(--hover); padding: 10px 12px; border-radius: 10px; }
+  .clip { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+  .clip button { font-family: var(--sans); padding: 0 10px; min-height: 32px; font-size: .875rem; color: var(--ink2); border: 1px solid var(--line); }
+  .clip button:hover:not(:disabled) { color: var(--ink); background: var(--hover); }
   .clip button:disabled { cursor: default; color: var(--amber); }
 
-  /* ------------------------------------------------ right panel */
-  #side {
-    width: var(--side); flex-shrink: 0; border-left: 1px solid var(--line); background: var(--panel);
-    backdrop-filter: blur(10px); padding: 18px; overflow-y: auto; z-index: 6;
-  }
-  #side h2 {
-    font-size: calc(11px * var(--fs)); letter-spacing: .22em; text-transform: uppercase; color: var(--cyan);
-    margin-bottom: 14px; font-family: var(--font-mono);
-    border-bottom: 1px solid var(--line); padding-bottom: 10px;
-    text-shadow: 0 0 10px rgba(var(--a1),.6);
-  }
-  .task {
-    border: 1px solid var(--line); border-left: 3px solid var(--cyan);
-    padding: 12px 14px; margin-bottom: 12px;
-    background: linear-gradient(180deg, rgba(var(--a1),.06), transparent);
-    clip-path: polygon(0 0, calc(100% - 12px) 0, 100% 12px, 100% 100%, 0 100%);
-    animation: materialize .35s ease;
-  }
-  .task .t { font-size: calc(14px * var(--fs)); font-weight: 600; margin-bottom: 6px; letter-spacing: .04em; }
-  .task .esp {
-    display: inline-block; margin-left: 6px; padding: 0 6px; vertical-align: 2px;
-    font-family: var(--font-mono); font-size: calc(10px * var(--fs)); font-weight: 400;
-    letter-spacing: .14em; text-transform: uppercase; color: var(--amber);
-    border: 1px solid rgba(var(--a2),.35); background: rgba(var(--a2),.06);
-  }
-  .task .s { font-size: calc(11px * var(--fs)); color: var(--dim); display: flex; align-items: center; gap: 8px; font-family: var(--font-mono); }
-  .task .out { font-size: calc(11px * var(--fs)); color: var(--text2); margin-top: 8px; max-height: calc(120px * var(--fs)); overflow: auto; white-space: pre-wrap; font-family: var(--font-mono); }
-  .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--cyan); box-shadow: 0 0 8px var(--cyan); animation: blink 1s infinite alternate; }
-  .task.done { border-left-color: var(--ok); } .task.done .dot { background: var(--ok); box-shadow: 0 0 8px var(--ok); animation: none; }
-  .task.error { border-left-color: var(--err); } .task.error .dot { background: var(--err); box-shadow: 0 0 8px var(--err); animation: none; }
-  .task.cancelled { border-left-color: var(--dim); opacity: .65; } .task.cancelled .dot { background: var(--dim); box-shadow: none; animation: none; }
-  .task .cancel { margin-left: auto; cursor: pointer; color: var(--dim); }
-  .task .cancel:hover { color: var(--err); }
-  @keyframes blink { to { opacity: .2; } }
-  #empty { font-size: calc(12px * var(--fs)); color: var(--dim); font-style: italic; }
+  .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(8.5rem, 1fr)); gap: 14px; margin-bottom: 14px; }
+  .kpis b { display: block; font-size: 1.625rem; line-height: 1.15; } .kpis i { font-style: normal; font-size: .875rem; color: var(--ok); } .kpis i.neg { color: var(--err); }
+  .rep > div:empty { display: none; } .rep > div + div { margin-top: 14px; }
+  .rtable { overflow-x: auto; }
+  .rtable .gridjs-wrapper, .rtable .gridjs-table, .rtable .gridjs-footer { background: transparent; box-shadow: none; border-color: var(--line); }
+  .rtable th.gridjs-th { background: var(--hover); color: var(--ink); border-color: var(--line); font-size: .875rem; padding: 8px 12px; }
+  .rtable td.gridjs-td, .rtable .gridjs-tr, .rtable .gridjs-tbody { background: transparent !important; color: var(--ink); border-color: var(--line); font-size: .9375rem; padding: 8px 12px; }
+  .rtable .gridjs-tr:hover td { background: var(--hover) !important; }
+  .rtable input.gridjs-input { background: var(--bg); color: var(--ink); border-color: var(--line); }
+  .rtable .gridjs-pagination, .rtable .gridjs-pagination button { background: transparent !important; color: var(--ink2) !important; border-color: var(--line) !important; }
+  .rtable .gridjs-pagination button.gridjs-currentPage { background: var(--hover) !important; color: var(--ink) !important; }
 
-  /* ------------------------------------------------ report dashboard overlay */
-  #report {
-    position: fixed; inset: 60px calc(var(--side) + 40px) 40px 60px; z-index: 20; display: none;
-    background: rgba(var(--deep),.96); border: 1px solid var(--line);
-    border-top: 2px solid var(--cyan); backdrop-filter: blur(14px);
-    box-shadow: 0 0 60px rgba(0,0,0,.7), 0 0 30px rgba(var(--a1),.08);
-    padding: 22px 26px; overflow-y: auto; animation: materialize .35s ease;
-  }
-  #report.open { display: block; }
-  #report .rhead { display: flex; justify-content: space-between; align-items: center; margin-bottom: 18px; }
-  #report .rhead h2 { font-size: calc(16px * var(--fs)); letter-spacing: .22em; text-transform: uppercase; color: var(--cyan); font-family: var(--font-mono); }
-  #report .rhead .x { cursor: pointer; color: var(--dim); font-size: calc(18px * var(--fs)); }
-  #report .rhead .x:hover { color: var(--err); }
-  #kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(calc(150px * var(--fs)), 1fr)); gap: 12px; margin-bottom: 18px; }
-  .kpi { border: 1px solid var(--line); border-left: 3px solid var(--cyan); padding: 12px 14px; background: rgba(var(--a1),.04); }
-  .kpi .l { font-size: calc(11px * var(--fs)); letter-spacing: .18em; text-transform: uppercase; color: var(--dim); font-family: var(--font-mono); }
-  .kpi .v { font-size: calc(26px * var(--fs)); font-weight: 700; color: var(--text); margin-top: 4px; }
-  .kpi .d { font-size: calc(12px * var(--fs)); font-family: var(--font-mono); margin-top: 2px; color: var(--ok); }
-  .kpi .d.neg { color: var(--err); }
-  #rchart { margin-bottom: 18px; }
-  #rtable { margin-bottom: 18px; }
-  /* Grid.js dark re-skin */
-  #rtable .gridjs-wrapper, #rtable .gridjs-table { background: transparent; box-shadow: none; }
-  #rtable th.gridjs-th { background: rgba(var(--a1),.06); color: var(--cyan); border-color: var(--line); font-family: var(--font-mono); font-size: calc(11px * var(--fs)); letter-spacing: .1em; }
-  #rtable td.gridjs-td, #rtable .gridjs-tr, #rtable .gridjs-tbody { background: transparent !important; color: var(--text); border-color: var(--line); font-size: calc(13px * var(--fs)); }
-  #rtable .gridjs-tr:hover td { background: rgba(var(--a1),.06) !important; }
-  #rtable .gridjs-search input, #rtable .gridjs-pagination { background: transparent; color: var(--dim); border-color: var(--line); }
-  #rtable .gridjs-pagination button { background: transparent; color: var(--dim); border-color: var(--line); }
-  #rtable .gridjs-pagination button.gridjs-currentPage { background: rgba(var(--a1),.12); color: var(--cyan); }
-  #rmd { font-size: calc(14px * var(--fs)); line-height: 1.6; color: var(--text); }
-  #rmd h1, #rmd h2, #rmd h3 { color: var(--cyan); margin: 12px 0 6px; font-family: var(--font-hud); }
-  #rmd table { border-collapse: collapse; margin: 8px 0; }
-  #rmd th, #rmd td { border: 1px solid var(--line); padding: 5px 10px; font-size: calc(13px * var(--fs)); }
-  #rmd code { font-family: var(--font-mono); color: var(--amber); background: rgba(var(--a2),.08); padding: 1px 5px; }
-  #rmd ul, #rmd ol { margin: 6px 0 6px 20px; }
+  #dock { padding: 0 24px 18px; }
+  #dock > * { max-width: 760px; margin-inline: auto; }
+  #status { text-align: center; min-height: 30px; font-size: .875rem; color: var(--ink2); }
+  #status b { color: var(--green); font-weight: 600; } #status b.ko { color: var(--err); }
+  #ask { display: flex; align-items: center; gap: 6px; background: var(--raise); border: 1px solid var(--line); border-radius: 28px; padding: 8px; box-shadow: 0 6px 24px -14px #0008; }
+  #ask:focus-within { border-color: var(--green); }
+  #ask input { flex: 1; background: none; border: 0; outline: 0; font-size: 1rem; height: 48px; padding: 0 10px; }
+  #ask input::placeholder { color: var(--ink2); }
+  #envoyer { width: 44px; height: 44px; border-radius: 50%; background: var(--green); color: var(--on); display: grid; place-items: center; flex: none; }
+
+  /* ------------------------------------------------ orbe : en grand à l'accueil, dans la saisie ensuite */
+  #home { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; padding: 0 20px; min-height: 0; }
+  #home p { font: 400 clamp(1.75rem,3.6vw,2.6rem)/1.15 var(--serif); margin-top: -6px; }
+  .slot { border-radius: 50%; flex: none; display: block; }
+  #orbeAccueil { width: min(52vh, 460px, 88vw); aspect-ratio: 1; }
+  #orbeSaisie { width: 52px; height: 52px; }
+  .accueil #feed, .accueil #orbeSaisie, #app:not(.accueil) #home { display: none; }
+  .accueil #dock { padding-bottom: 7vh; }
+  #orb { position: fixed; left: 0; top: 0; z-index: 10; pointer-events: none; }
+
+  /* ------------------------------------------------ droite : tâches, contexte, environnement, harnais */
+  .sec { border-top: 1px solid var(--line); padding: 6px 0 12px; } .sec:first-child { border: 0; }
+  .sec > summary { list-style: none; cursor: pointer; font-weight: 600; min-height: 40px; display: flex; align-items: center; justify-content: space-between; padding: 0 4px; border-radius: 8px; }
+  .sec > summary svg { transition: transform .2s; width: 16px; } .sec:not([open]) > summary svg { transform: rotate(-90deg); }
+  .sec > p { padding: 0 4px; }
+  dl { display: grid; grid-template-columns: 7em minmax(0,1fr); gap: 7px 10px; font-size: .9375rem; padding: 0 4px; }
+  dt { color: var(--ink2); } dd { overflow-wrap: anywhere; } .warn { color: var(--amber); font-weight: 600; }
+  .task { background: var(--raise); border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; margin-bottom: 8px; font-size: .9375rem; }
+  .task > b { display: block; font-weight: 600; }
+  .task > div { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+  .task button { color: var(--ink2); font-size: .875rem; min-height: 32px; padding: 0 8px; } .task button:hover { background: var(--hover); }
+  .gauge { display: flex; height: 12px; border-radius: 6px; overflow: hidden; background: var(--hover); margin: 2px 4px 10px; gap: 2px; }
+  .gauge i { background: var(--c); }
+  .leg { display: flex; gap: 8px; align-items: center; font-size: .9375rem; padding: 3px 4px; }
+  .leg i { width: 10px; height: 10px; border-radius: 3px; background: var(--c); } .leg b { margin-left: auto; font-weight: 500; font-variant-numeric: tabular-nums; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; padding: 10px 4px 0; font-size: .875rem; } .chips span { background: var(--hover); border-radius: 8px; padding: 3px 9px; }
 
   /* ------------------------------------------------ réglages (roue crantée) */
-  #gear {
-    width: calc(30px * min(var(--fs), 1.3)); height: calc(26px * min(var(--fs), 1.3)); cursor: pointer;
-    background: rgba(var(--deep),.6); color: var(--text); border: 1px solid var(--line);
-    font-size: calc(16px * min(var(--fs), 1.3)); line-height: 1; margin-left: 8px;
-  }
-  #gear:hover, #gear[aria-expanded="true"] { border-color: var(--cyan); color: var(--cyan); }
-  #gear:focus-visible { outline: 2px solid var(--cyan); outline-offset: 2px; }
-  #settings {
-    position: fixed; top: 60px; left: 60px; bottom: 40px; width: min(calc(440px * min(var(--fs), 1.4)), calc(100vw - var(--side) - 120px));
-    z-index: 30; display: none; flex-direction: column;
-    background: rgba(var(--deep),.97); border: 1px solid var(--line); border-top: 2px solid var(--cyan);
-    backdrop-filter: blur(14px); box-shadow: 0 0 60px rgba(0,0,0,.7); animation: materialize .35s ease;
-  }
-  #settings.open { display: flex; }
-  #settings .rhead { display: flex; justify-content: space-between; align-items: center; padding: 16px 20px 10px; }
-  #settings .rhead h2 { font-size: calc(14px * var(--fs)); letter-spacing: .22em; text-transform: uppercase; color: var(--cyan); font-family: var(--font-mono); }
-  #settings .rhead .x { cursor: pointer; color: var(--dim); font-size: calc(18px * var(--fs)); background: none; border: 0; }
-  #settings .rhead .x:hover { color: var(--err); }
-  #set-body { flex: 1; overflow-y: auto; padding: 0 20px 10px; }
-  #set-body h3 {
-    font-size: calc(11px * var(--fs)); letter-spacing: .22em; text-transform: uppercase; color: var(--amber);
-    font-family: var(--font-mono); margin: 14px 0 8px; border-bottom: 1px solid var(--line); padding-bottom: 4px;
-  }
-  .set { margin-bottom: 12px; }
-  .set label { display: flex; justify-content: space-between; gap: 10px; font-size: calc(14px * var(--fs)); font-weight: 600; color: var(--text); }
-  .set label output { font-family: var(--font-mono); color: var(--cyan); font-weight: 400; font-size: calc(13px * var(--fs)); white-space: nowrap; }
-  .set .help { font-size: calc(12px * var(--fs)); color: var(--dim); margin-top: 2px; }
-  .set .err { font-size: calc(12px * var(--fs)); color: var(--err); margin-top: 2px; }
-  .set input[type=range] { width: 100%; accent-color: var(--cyan); margin-top: 6px; }
-  .set input[type=text], .set select {
-    width: 100%; margin-top: 5px; background: rgba(var(--deep),.6); border: 1px solid var(--line); color: var(--text);
-    padding: 6px 9px; font-family: var(--font-mono); font-size: calc(13px * var(--fs)); outline: none;
-  }
-  .set input[type=text]:focus, .set select:focus { border-color: var(--cyan); }
-  .set select option { background: var(--bg); }
-  .set.toggle label { align-items: center; cursor: pointer; }
-  .set.toggle input { width: 18px; height: 18px; accent-color: var(--cyan); }
+  dialog { margin: auto; width: min(780px,94vw); height: min(600px,90vh); border: 1px solid var(--line); border-radius: 18px; background: var(--bg); color: var(--ink); padding: 0; }
+  dialog[open] { display: flex; flex-direction: column; } dialog::backdrop { background: #0008; }
+  .rhead { display: flex; align-items: center; justify-content: space-between; padding: 10px 12px 6px 22px; } .rhead h2 { font-size: 1.25rem; }
+  .sb { flex: 1; min-height: 0; display: grid; grid-template-columns: 200px minmax(0,1fr); }
+  #set-tabs { padding: 6px 12px; } #set-tabs span { white-space: normal; } #set-tabs [aria-current=true] { background: var(--hover); font-weight: 600; }
+  #set-body { overflow-y: auto; padding: 6px 22px 20px; }
+  .set { padding: 12px 0; border-bottom: 1px solid var(--line); }
+  .set label, .set .ligne { display: flex; justify-content: space-between; align-items: center; gap: 12px; font-weight: 500; }
+  .set output { color: var(--ink2); font-weight: 400; white-space: nowrap; }
+  .set .help { font-size: .875rem; color: var(--ink2); margin-top: 4px; } .set .err { font-size: .875rem; color: var(--err); margin-top: 4px; }
+  .set input[type=range] { width: 100%; min-height: 32px; accent-color: var(--green); }
+  .set input[type=text], .set select { width: 100%; min-height: 44px; margin-top: 6px; background: var(--raise); border: 1px solid var(--line); border-radius: 10px; padding: 0 10px; }
+  .set input[type=checkbox] { width: 22px; height: 22px; accent-color: var(--green); flex: none; }
   .set.changed label > span::after { content: " •"; color: var(--amber); }
-  #set-foot { display: flex; align-items: center; gap: 10px; padding: 12px 20px 16px; border-top: 1px solid var(--line); }
-  #set-msg { flex: 1; font-size: calc(12px * var(--fs)); color: var(--dim); font-family: var(--font-mono); }
-  #set-foot button {
-    padding: 7px 16px; cursor: pointer; font-family: var(--font-hud); font-weight: 700; letter-spacing: .1em;
-    font-size: calc(13px * var(--fs)); text-transform: uppercase; background: rgba(var(--deep),.6);
-    color: var(--text); border: 1px solid var(--line);
+  #set-foot { display: flex; align-items: center; gap: 10px; padding: 12px 22px; border-top: 1px solid var(--line); }
+  #set-msg { flex: 1; font-size: .875rem; color: var(--ink2); }
+  #set-foot button, #fullscreen { padding: 0 16px; min-height: 44px; border: 1px solid var(--line); font-weight: 600; }
+  #set-foot #set-save { background: var(--green); color: var(--on); border-color: transparent; }
+  #set-foot button:disabled { opacity: .45; cursor: default; }
+
+  @media (max-width: 1100px) {
+    #app, #app.noR { grid-template-columns: 240px minmax(0,1fr); } #L > div { width: 240px; }
+    #app.noL, #app.noL.noR { grid-template-columns: 0px minmax(0,1fr); }
+    #app > #R { position: absolute; right: 0; top: 0; width: 320px; max-width: 88vw; z-index: 20; box-shadow: -10px 0 40px #0005; } #R > div { width: 100%; }
   }
-  #set-foot button:hover:not(:disabled) { border-color: var(--cyan); color: var(--cyan); }
-  #set-save { border-color: var(--cyan-dim) !important; color: var(--cyan) !important; }
-  #set-foot button:disabled { opacity: .35; cursor: default; }
+  @media (max-width: 760px) {
+    #app, #app.noR, #app.noL, #app.noL.noR { grid-template-columns: minmax(0,1fr); }
+    #app > #L { position: absolute; left: 0; top: 0; width: 280px; z-index: 20; box-shadow: 10px 0 40px #0005; } #L > div { width: 280px; }
+    #feed { padding-inline: 16px; } #dock { padding-inline: 12px; }
+    .sb { grid-template-columns: minmax(0,1fr); grid-template-rows: auto minmax(0,1fr); }
+    #set-tabs { display: flex; overflow-x: auto; } #set-tabs .row { width: auto; flex: none; }
+  }
+  @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
 </style>
 </head>
 <body>
-  <canvas id="topo" aria-hidden="true"></canvas>
-  <div class="corner tl"></div><div class="corner tr"></div>
-  <div class="corner bl"></div><div class="corner br"></div>
-  <div id="topbar">
-    <span class="sys" id="nom">◈ V.I.C.T.O.R.</span>
-    <span id="fontctl" role="group" aria-label="Affichage"><button type="button" id="fullscreen" title="Plein écran" aria-label="Passer en plein écran" aria-pressed="false">⛶</button><button type="button" id="fs-down" title="Réduire le texte" aria-label="Réduire la taille du texte">A−</button><span id="fs-val" aria-live="polite">100 %</span><button type="button" id="fs-up" title="Agrandir le texte" aria-label="Agrandir la taille du texte">A+</button><button type="button" id="gear" title="Réglages" aria-label="Réglages" aria-expanded="false" aria-controls="settings">⚙</button></span>
-    <span id="clock">--:--:--</span>
-  </div>
+<div id="app" class="accueil noR">
+  <aside id="L" aria-label="Projets"><div>
+    <div id="nom">VICTOR</div>
+    <button type="button" class="row" id="new"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><span>Nouvelle conversation</span></button>
+    <h2>Projets</h2>
+    <nav id="tree" aria-label="Projets et conversations"></nav>
+    <div class="foot"><button type="button" class="row" id="gear" aria-haspopup="dialog"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><circle cx="12" cy="12" r="6.6"/><path d="M12 2.8v2.6M12 18.6v2.6M2.8 12h2.6M18.6 12h2.6M5.5 5.5l1.9 1.9M16.6 16.6l1.9 1.9M18.5 5.5l-1.9 1.9M7.4 16.6l-1.9 1.9"/></svg><span>Réglages</span></button></div>
+  </div></aside>
 
-  <div id="stage">
-    <div id="transcript"></div>
-    <div id="cards"></div>
-    <canvas id="orb"></canvas>
-    <div id="status">clique l'orbe pour <b>initialiser</b></div>
-    <form id="ask" autocomplete="off"><input type="text" placeholder="… ou écris à VICTOR, puis Entrée" aria-label="Écrire à VICTOR"></form>
-    <div id="hint">SYSTÈME LOCAL · GRADIUM · CLAUDE CODE</div>
-  </div>
-  <div id="report">
-    <div class="rhead"><h2 id="rtitle"></h2><span class="x" onclick="document.getElementById('report').classList.remove('open')">✕</span></div>
-    <div id="kpis"></div>
-    <div id="rchart"></div>
-    <div id="rtable"></div>
-    <div id="rmd"></div>
-  </div>
+  <main>
+    <header>
+      <button type="button" class="ib" id="tL" aria-label="Afficher ou masquer les projets"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M9 4v16"/></svg></button>
+      <h1 id="titre"></h1>
+      <button type="button" class="ib" id="tR" aria-label="Afficher ou masquer le panneau de droite"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M15 4v16"/></svg></button>
+    </header>
+    <div id="home">
+      <button type="button" class="slot" id="orbeAccueil"></button>
+      <p id="salut">À votre service.</p>
+    </div>
+    <div id="feed" tabindex="0" aria-label="Conversation"></div>
+    <div id="dock">
+      <div id="status" role="status"></div>
+      <form id="ask" autocomplete="off">
+        <button type="button" class="slot" id="orbeSaisie"></button>
+        <input type="text" id="saisie">
+        <button id="envoyer" aria-label="Envoyer"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6"/></svg></button>
+      </form>
+    </div>
+  </main>
 
-  <div id="settings" role="dialog" aria-labelledby="set-title">
-    <div class="rhead"><h2 id="set-title">⚙ Réglages</h2><button type="button" class="x" id="set-close" aria-label="Fermer les réglages">✕</button></div>
-    <div id="set-body"></div>
-    <div id="set-foot">
-      <span id="set-msg" aria-live="polite"></span>
-      <button type="button" id="set-reset" disabled>Annuler</button>
-      <button type="button" id="set-save" disabled>Enregistrer</button>
+  <aside id="R" aria-label="Tâches, contexte, environnement et harnais"><div id="droite">
+    <details class="sec" data-s="taches" open><summary>Tâches</summary><div id="tasks"></div><p class="small" id="empty">Aucune tâche. Demandez-en une à la voix.</p></details>
+    <details class="sec" data-s="contexte" open><summary>Contexte</summary><div id="contexte"></div></details>
+    <details class="sec" data-s="env" open><summary>Environnement</summary><div id="env"></div></details>
+    <details class="sec" data-s="harnais" open><summary>Harnais</summary><div id="harnais"></div></details>
+  </div></aside>
+</div>
+<canvas id="orb" aria-hidden="true"></canvas>
+
+<dialog id="settings" aria-labelledby="set-title">
+  <div class="rhead"><h2 id="set-title">Réglages</h2><button type="button" class="ib" id="set-close" aria-label="Fermer les réglages"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+  <div class="sb">
+    <nav id="set-tabs" aria-label="Rubriques"></nav>
+    <div id="set-body">
+      <div id="affichage">
+        <div class="set"><div class="ligne"><span>Taille du texte</span><span style="display:flex;align-items:center"><button type="button" class="ib" id="fs-down" aria-label="Réduire la taille du texte">A−</button><output id="fs-val" aria-live="polite">100 %</output><button type="button" class="ib" id="fs-up" aria-label="Agrandir la taille du texte">A+</button></span></div></div>
+        <div class="set"><label for="theme"><span>Thème</span></label><select id="theme"><option value="">Comme le système</option><option value="light">Clair</option><option value="dark">Sombre</option></select></div>
+        <div class="set" id="set-full"><div class="ligne"><span>Plein écran</span><button type="button" id="fullscreen" aria-pressed="false">Activer</button></div></div>
+      </div>
+      <div id="set-serveur"></div>
     </div>
   </div>
-
-  <aside id="side">
-    <h2>⟢ Sessions Claude Code</h2>
-    <div id="tasks"><div id="empty">Aucune session. Demande une tâche à la voix.</div></div>
-  </aside>
+  <div id="set-foot">
+    <span id="set-msg" aria-live="polite"></span>
+    <button type="button" id="set-reset" disabled>Annuler</button>
+    <button type="button" id="set-save" disabled>Enregistrer</button>
+  </div>
+</dialog>
 
 <script>
 "use strict";
-const orb = document.getElementById("orb");
-const ctx = orb.getContext("2d");
-const statusEl = document.getElementById("status");
-const transcriptEl = document.getElementById("transcript");
-const tasksEl = document.getElementById("tasks");
-const emptyEl = document.getElementById("empty");
-const cardsEl = document.getElementById("cards");
-const hintEl = document.getElementById("hint");
-
+const $ = (id) => document.getElementById(id);
+const app = $("app"), orb = $("orb"), statusEl = $("status"), feedEl = $("feed"), tasksEl = $("tasks");
+const calme = matchMedia("(prefers-reduced-motion: reduce)");
 let analyserIn = null, analyserOut = null;
-let running = false;
+let orbMode = "idle";          // idle | listening | thinking | speaking
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+const memo = {                 // préférences d'affichage, propres à ce navigateur
+  lire(k) { try { return localStorage.getItem(k); } catch (_) { return null; } },
+  ecrire(k, v) { try { localStorage.setItem(k, v); } catch (_) {} },
+};
+const ICONES = {
+  dossier: `<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7a2 2 0 012-2h4l2 2h8a2 2 0 012 2v8a2 2 0 01-2 2H5a2 2 0 01-2-2z"/></svg>`,
+  invite: `<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7l5 5-5 5M13 17h6"/></svg>`,
+  pli: `<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>`,
+};
 
-/* clock */
-setInterval(() => {
-  document.getElementById("clock").textContent = new Date().toLocaleTimeString("fr-FR");
-}, 1000);
-
-/* ---------------------------------------------------------- palette (lue depuis les variables CSS) */
-const THEME = {};
-(function readTheme() {
-  const cs = getComputedStyle(document.documentElement);
-  const v = (n) => cs.getPropertyValue(n).trim();
-  Object.assign(THEME, { a1: v("--a1"), a2: v("--a2"), core: v("--core"), coreDark: v("--core-dark"),
-    dim: v("--dim"), text: v("--text"), series: [v("--s1"), v("--s2"), v("--s3")] });
-})();
-
-/* ---------------------------------------------------------- taille du texte (A− / A+) */
+/* ---------------------------------------------------------- affichage : taille du texte, thème, plein écran */
 const FS_STEPS = [0.85, 1, 1.15, 1.3, 1.5, 1.75, 2];
-let fsIdx = 1, lastReport = null;
+let fsIdx = 1;
 function applyFontSize(i) {
   fsIdx = Math.max(0, Math.min(FS_STEPS.length - 1, i));
-  document.documentElement.style.setProperty("--fs", FS_STEPS[fsIdx]);
-  document.getElementById("fs-val").textContent = Math.round(FS_STEPS[fsIdx] * 100) + " %";
-  document.getElementById("fs-down").disabled = fsIdx === 0;
-  document.getElementById("fs-up").disabled = fsIdx === FS_STEPS.length - 1;
-  try { localStorage.setItem("victor-fs", fsIdx); } catch (_) {}
-  if (lastReport && document.getElementById("report").classList.contains("open")) showReport(lastReport);
+  document.documentElement.style.fontSize = FS_STEPS[fsIdx] * 100 + "%";
+  $("fs-val").textContent = Math.round(FS_STEPS[fsIdx] * 100) + " %";
+  $("fs-down").disabled = fsIdx === 0;
+  $("fs-up").disabled = fsIdx === FS_STEPS.length - 1;
+  memo.ecrire("victor-fs", fsIdx);
 }
-document.getElementById("fs-down").addEventListener("click", () => applyFontSize(fsIdx - 1));
-document.getElementById("fs-up").addEventListener("click", () => applyFontSize(fsIdx + 1));
-(function () {
-  let saved = null;
-  try { saved = localStorage.getItem("victor-fs"); } catch (_) {}
-  applyFontSize(saved === null ? 1 : parseInt(saved, 10) || 1);
-})();
+$("fs-down").addEventListener("click", () => { applyFontSize(fsIdx - 1); redessinerRapports(); });
+$("fs-up").addEventListener("click", () => { applyFontSize(fsIdx + 1); redessinerRapports(); });
+{ const v = parseInt(memo.lire("victor-fs"), 10); applyFontSize(Number.isNaN(v) ? 1 : v); }
 
-/* ---------------------------------------------------------- plein écran */
-const fullBtn = document.getElementById("fullscreen");
-if (!document.fullscreenEnabled) fullBtn.hidden = true;
+let orbCouleurs = ["#fff", "#fff"], sombre = true;
+function couleur(nom) {        // un canvas ou ApexCharts veulent une couleur résolue, pas var()
+  const i = document.createElement("i");
+  i.style.color = `var(${nom})`; document.body.append(i);
+  const c = getComputedStyle(i).color; i.remove();
+  return c;
+}
+function lireTheme() {
+  orbCouleurs = [couleur("--fib"), couleur("--fib2")];
+  sombre = document.documentElement.dataset.theme
+    ? document.documentElement.dataset.theme === "dark" : matchMedia("(prefers-color-scheme: dark)").matches;
+}
+function applyTheme(v) {
+  if (v) document.documentElement.dataset.theme = v; else delete document.documentElement.dataset.theme;
+  $("theme").value = v || ""; lireTheme();
+}
+applyTheme(["light", "dark"].includes(memo.lire("victor-theme")) ? memo.lire("victor-theme") : "");
+$("theme").addEventListener("change", (e) => { memo.ecrire("victor-theme", e.target.value); applyTheme(e.target.value); redessinerRapports(); });
+matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => { lireTheme(); redessinerRapports(); });
+
+const fullBtn = $("fullscreen");
+if (!document.fullscreenEnabled) $("set-full").hidden = true;
 fullBtn.addEventListener("click", () => {
   if (document.fullscreenElement) document.exitFullscreen();
   else document.documentElement.requestFullscreen().catch(() => {});
@@ -380,14 +304,28 @@ fullBtn.addEventListener("click", () => {
 document.addEventListener("fullscreenchange", () => {
   const on = !!document.fullscreenElement;
   fullBtn.setAttribute("aria-pressed", on);
-  fullBtn.title = on ? "Quitter le plein écran" : "Plein écran";
-  fullBtn.setAttribute("aria-label", on ? "Quitter le plein écran" : "Passer en plein écran");
+  fullBtn.textContent = on ? "Quitter" : "Activer";
 });
 
-/* ---------------------------------------------------------- utilitaires de dessin */
-const TAU = Math.PI * 2;
-let orbMode = "idle";          // idle | listening | thinking | speaking
+/* ---------------------------------------------------------- panneaux latéraux */
+const large = () => innerWidth > 1100, etroit = () => innerWidth <= 760;
+if (etroit()) app.classList.add("noL");
+$("tL").addEventListener("click", () => app.classList.toggle("noL"));
+$("tR").addEventListener("click", () => {
+  const ferme = app.classList.toggle("noR");
+  if (large()) memo.ecrire("victor-droite", ferme ? "0" : "1");
+});
+feedEl.addEventListener("pointerdown", () => {       // tiroirs : un clic à côté les referme
+  if (!large()) app.classList.add("noR");
+  if (etroit()) app.classList.add("noL");
+});
+for (const d of document.querySelectorAll(".sec")) {
+  d.querySelector("summary").insertAdjacentHTML("beforeend", ICONES.pli);
+  if (memo.lire("victor-sec-" + d.dataset.s) === "0") d.open = false;
+  d.addEventListener("toggle", () => memo.ecrire("victor-sec-" + d.dataset.s, d.open ? "1" : "0"));
+}
 
+/* ---------------------------------------------------------- orbe : pelote de filaments organique */
 /* petit générateur pseudo-aléatoire déterministe : même dessin à chaque chargement */
 function rng(seed) {
   return function () {
@@ -397,91 +335,6 @@ function rng(seed) {
     return ((r ^ r >>> 14) >>> 0) / 4294967296;
   };
 }
-
-/* ---------------------------------------------------------- fond : courbes de niveau */
-function drawTopo() {
-  const cv = document.getElementById("topo");
-  if (!cv) return;
-  const dpr = devicePixelRatio || 1;
-  const W = innerWidth, H = innerHeight;
-  cv.width = W * dpr; cv.height = H * dpr;
-  cv.style.width = W + "px"; cv.style.height = H + "px";
-  const c = cv.getContext("2d");
-  c.setTransform(dpr, 0, 0, dpr, 0, 0);
-  c.clearRect(0, 0, W, H);
-
-  // relief : quelques collines et combes gaussiennes + une ondulation de fond
-  const rnd = rng(1914);
-  const hills = [];
-  for (let i = 0; i < 9; i++) {
-    hills.push({ x: rnd() * 1.6 - 0.05, y: rnd() * 1.1 - 0.05,
-                 h: (rnd() < 0.72 ? 1 : -0.7) * (0.5 + rnd()),
-                 s: 0.10 + rnd() * 0.24 });
-  }
-  const field = (x, y) => {
-    let z = 0.18 * Math.sin(2.6 * x + 1.1 * y) + 0.1 * Math.sin(5.3 * y - 1.7 * x + 0.8);
-    for (const p of hills) {
-      const dx = x - p.x, dy = y - p.y;
-      z += p.h * Math.exp(-(dx * dx + dy * dy) / (2 * p.s * p.s));
-    }
-    return z;
-  };
-
-  const cell = 7;
-  const nx = Math.ceil(W / cell) + 1, ny = Math.ceil(H / cell) + 1;
-  const scale = 1 / H;
-  const Z = new Float32Array(nx * ny);
-  let zmin = Infinity, zmax = -Infinity;
-  for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
-    const z = field(i * cell * scale, j * cell * scale);
-    Z[j * nx + i] = z;
-    if (z < zmin) zmin = z; if (z > zmax) zmax = z;
-  }
-
-  const levels = 34, step = (zmax - zmin) / levels;
-  const minor = new Path2D(), master = new Path2D();
-  // marching squares : pour chaque niveau, segments entre les bords de cellule traversés
-  for (let k = 1; k < levels; k++) {
-    const lv = zmin + k * step;
-    const path = k % 5 === 0 ? master : minor;
-    for (let j = 0; j < ny - 1; j++) for (let i = 0; i < nx - 1; i++) {
-      const a = Z[j * nx + i], b = Z[j * nx + i + 1];
-      const d = Z[(j + 1) * nx + i], cc = Z[(j + 1) * nx + i + 1];
-      const idx = (a > lv ? 8 : 0) | (b > lv ? 4 : 0) | (cc > lv ? 2 : 0) | (d > lv ? 1 : 0);
-      if (idx === 0 || idx === 15) continue;
-      const x = i * cell, y = j * cell;
-      const top = () => [x + cell * (lv - a) / (b - a), y];
-      const right = () => [x + cell, y + cell * (lv - b) / (cc - b)];
-      const bottom = () => [x + cell * (lv - d) / (cc - d), y + cell];
-      const left = () => [x, y + cell * (lv - a) / (d - a)];
-      const seg = (p, q) => { path.moveTo(p[0], p[1]); path.lineTo(q[0], q[1]); };
-      switch (idx) {
-        case 1: case 14: seg(left(), bottom()); break;
-        case 2: case 13: seg(bottom(), right()); break;
-        case 3: case 12: seg(left(), right()); break;
-        case 4: case 11: seg(top(), right()); break;
-        case 6: case 9: seg(top(), bottom()); break;
-        case 7: case 8: seg(left(), top()); break;
-        case 5: seg(left(), top()); seg(bottom(), right()); break;
-        case 10: seg(left(), bottom()); seg(top(), right()); break;
-      }
-    }
-  }
-  c.lineCap = "round";
-  c.strokeStyle = `rgba(${THEME.a1},.075)`; c.lineWidth = 1; c.stroke(minor);
-  c.strokeStyle = `rgba(${THEME.a2},.16)`; c.lineWidth = 1.4; c.stroke(master);
-}
-let _topoTimer = null;
-window.addEventListener("resize", () => { clearTimeout(_topoTimer); _topoTimer = setTimeout(drawTopo, 150); });
-drawTopo();
-
-/* ---------------------------------------------------------- orbe : pelote de filaments organique */
-function sizeOrb() {
-  const r = orb.getBoundingClientRect();
-  orb.width = r.width * devicePixelRatio; orb.height = r.height * devicePixelRatio;
-}
-window.addEventListener("resize", sizeOrb); sizeOrb();
-
 function level(analyser) {
   if (!analyser) return 0;
   const buf = new Uint8Array(analyser.frequencyBinCount);
@@ -489,18 +342,15 @@ function level(analyser) {
   let s = 0; for (const v of buf) s += v;
   return s / buf.length / 255;
 }
-
 // Pelote de filaments, comme un mycélium : des centaines de fils qui errent sur
 // une sphère (et un peu dedans). Projetés en 3D et additionnés, ils se densifient
 // vers le bord, ce qui dessine la sphère sans aucun contour.
-const FIL_COLORS = ["242,235,214", "242,235,214", "242,235,214", "222,228,210", "130,214,190", "100,190,170"];
+const STEPS = 46;
 const FIBERS = (() => {
-  const rnd = rng(2047);
-  const N = 560, STEPS = 46, STEP = 0.07;
-  const fibers = [];
-  for (let f = 0; f < N; f++) {
+  const rnd = rng(2047), fibers = [];
+  for (let f = 0; f < 560; f++) {
     // départ : point aléatoire sur la sphère, direction tangente aléatoire
-    let z = rnd() * 2 - 1, a = rnd() * TAU, q = Math.sqrt(1 - z * z);
+    const z = rnd() * 2 - 1, a = rnd() * Math.PI * 2, q = Math.sqrt(1 - z * z);
     let p = [q * Math.cos(a), q * Math.sin(a), z];
     let d = [rnd() - 0.5, rnd() - 0.5, rnd() - 0.5];
     const shell = rnd() < 0.75 ? 0.93 + rnd() * 0.07 : 0.55 + rnd() * 0.38;  // surtout en surface
@@ -509,95 +359,94 @@ const FIBERS = (() => {
     for (let i = 0; i < STEPS; i++) {
       // direction rendue tangente, puis légèrement tournée : un fil qui ondule
       const dot = d[0] * p[0] + d[1] * p[1] + d[2] * p[2];
-      d = [d[0] - dot * p[0], d[1] - dot * p[1], d[2] - dot * p[2]];
+      d = d.map((v, k) => v - dot * p[k]);
       const side = [p[1] * d[2] - p[2] * d[1], p[2] * d[0] - p[0] * d[2], p[0] * d[1] - p[1] * d[0]];
-      bend += (rnd() - 0.5) * 0.5; bend *= 0.9;
-      d = [d[0] + side[0] * bend, d[1] + side[1] * bend, d[2] + side[2] * bend];
-      const dl = Math.hypot(d[0], d[1], d[2]) || 1;
-      p = [p[0] + d[0] / dl * STEP, p[1] + d[1] / dl * STEP, p[2] + d[2] / dl * STEP];
-      const pl = Math.hypot(p[0], p[1], p[2]);
-      p = [p[0] / pl, p[1] / pl, p[2] / pl];
-      pts[i * 3] = p[0] * shell; pts[i * 3 + 1] = p[1] * shell; pts[i * 3 + 2] = p[2] * shell;
+      bend = (bend + (rnd() - 0.5) * 0.5) * 0.9;
+      d = d.map((v, k) => v + side[k] * bend);
+      const dl = Math.hypot(...d) || 1;
+      p = p.map((v, k) => v + d[k] / dl * 0.07);
+      const pl = Math.hypot(...p);
+      p = p.map((v) => v / pl);
+      for (let k = 0; k < 3; k++) pts[i * 3 + k] = p[k] * shell;
     }
-    fibers.push({ pts, color: FIL_COLORS[Math.floor(rnd() * FIL_COLORS.length)], alpha: 0.22 + rnd() * 0.30 });
+    fibers.push({ pts, c: rnd() < 0.67 ? 0 : 1 });
   }
   return fibers;
 })();
-const DEPTH_BANDS = 4;                         // regroupe les fils par profondeur pour peu d'appels stroke()
-let t = 0, eIn = 0, eOut = 0, spin = 0, pulse = 0;
 
-function draw() {
+// Un seul canvas, posé sur l'emplacement en cours (accueil ou saisie). Au changement
+// d'emplacement, il glisse et change de taille ; ensuite il le suit au pixel près.
+const ctx = orb.getContext("2d");
+let orbPos = null, orbDepuis = null, orbSlot = null, orbT0 = 0;
+let t = 0, eIn = 0, eOut = 0, spin = 0, pulse = 0, dernier = 0;
+function draw(now) {
   requestAnimationFrame(draw);
-  t += 0.016;
-  const w = orb.width, h = orb.height, cx = w / 2, cy = h / 2;
-  const dpr = devicePixelRatio;
-  ctx.clearRect(0, 0, w, h);
+  const dt = Math.min(0.05, (now - dernier) / 1000 || 0); dernier = now;
+  const slot = app.classList.contains("accueil") ? $("orbeAccueil") : $("orbeSaisie");
+  const r = slot.getBoundingClientRect();
+  if (!r.width) return;
+  if (slot !== orbSlot) { orbDepuis = orbPos; orbSlot = slot; orbT0 = now; }
+  const k = calme.matches || !orbDepuis ? 1 : Math.min(1, (now - orbT0) / 900);
+  const e = k < 0.5 ? 4 * k * k * k : 1 - Math.pow(-2 * k + 2, 3) / 2;
+  const f = orbDepuis || { x: r.x, y: r.y, s: r.width };
+  orbPos = { x: f.x + (r.x - f.x) * e, y: f.y + (r.y - f.y) * e, s: f.s + (r.width - f.s) * e };
+  const dpr = Math.min(2, devicePixelRatio || 1), s = Math.round(orbPos.s), w = Math.round(s * dpr);
+  if (orb.width !== w) { orb.width = orb.height = w; orb.style.width = orb.style.height = s + "px"; }
+  orb.style.transform = `translate(${orbPos.x}px,${orbPos.y}px)`;
 
   // niveaux lissés : aucun sursaut brusque
   eIn += (level(analyserIn) - eIn) * 0.08;
   eOut += (level(analyserOut) - eOut) * 0.1;
-  const idle = orbMode === "idle", thinking = orbMode === "thinking";
-  spin += 0.016 * (thinking ? 0.55 : 0.12);
-  pulse += 0.016 * (2 + eOut * 10);
+  const thinking = orbMode === "thinking" || orbMode === "connecting";
+  if (!calme.matches) { t += dt; spin += dt * (thinking ? 0.9 : 0.12); pulse += dt * (2 + eOut * 10); }
 
-  const R = Math.min(w, h) * 0.38 * (1 - eIn * 0.12 + eOut * 0.08);   // ta voix resserre la pelote
-  const bright = (idle ? 0.85 : 1) * (1 + eIn * 0.9 + eOut * 0.6);
-  const cyaw = Math.cos(spin), syaw = Math.sin(spin);
+  // en petit : moins de fils et moins de points, sinon la pelote devient une tache
+  const mini = s < 70, petit = s < 200;
+  const n = mini ? 42 : petit ? 210 : FIBERS.length, pas = petit ? 3 : 1;
+  const R = w * (petit ? 0.43 : 0.38) * (1 - eIn * 0.12 + eOut * 0.08);   // ta voix resserre la pelote
+  const bright = (orbMode === "idle" ? 0.8 : 1) * (1 + eIn * 0.9 + eOut * 0.6);
+  const cy = Math.cos(spin), sy = Math.sin(spin);
   const tilt = 0.35 + 0.08 * Math.sin(t * 0.21), ct = Math.cos(tilt), st = Math.sin(tilt);
   const lump = 0.05 + eOut * 0.10 + (thinking ? 0.03 : 0);              // bosses organiques
   const wave = eOut * 0.09;                                             // ondes quand VICTOR parle
 
-  const paths = {};
-  for (const fib of FIBERS) {
-    const P = fib.pts, n = P.length / 3;
-    let path = null, zsum = 0;
-    const xy = new Float32Array(n * 2);
-    for (let i = 0; i < n; i++) {
+  const paths = {};                                                    // par couleur et profondeur : peu de stroke()
+  for (let j = 0; j < n; j++) {
+    const P = FIBERS[j].pts, xy = [];
+    let zsum = 0;
+    for (let i = 0; i < STEPS; i += pas) {
       let x = P[i * 3], y = P[i * 3 + 1], z = P[i * 3 + 2];
       // déformation lente et irrégulière de la surface : la sphère respire
-      const k = 1 + lump * (Math.sin(2.1 * x + 1.3 * z + t * 0.7) * Math.cos(1.7 * y - t * 0.5)
-                 + 0.5 * Math.sin(3.3 * y + 2.2 * x - t * 0.9))
-              + wave * Math.sin(9 * y - pulse * 3);
-      x *= k; y *= k; z *= k;
-      const x1 = x * cyaw + z * syaw, z1 = -x * syaw + z * cyaw;        // rotation verticale
-      const y2 = y * ct - z1 * st, z2 = y * st + z1 * ct;               // inclinaison
-      xy[i * 2] = cx + x1 * R; xy[i * 2 + 1] = cy + y2 * R;
-      zsum += z2;
+      const q = 1 + lump * (Math.sin(2.1 * x + 1.3 * z + t * 0.7) * Math.cos(1.7 * y - t * 0.5)
+                 + 0.5 * Math.sin(3.3 * y + 2.2 * x - t * 0.9)) + wave * Math.sin(9 * y - pulse * 3);
+      x *= q; y *= q; z *= q;
+      const z1 = -x * sy + z * cy;                                      // rotation verticale, puis inclinaison
+      xy.push(w / 2 + (x * cy + z * sy) * R, w / 2 + (y * ct - z1 * st) * R);
+      zsum += y * st + z1 * ct;
     }
-    const band = Math.max(0, Math.min(DEPTH_BANDS - 1, Math.floor((zsum / n + 1) / 2 * DEPTH_BANDS)));
-    const key = fib.color + "|" + band;
-    path = paths[key] || (paths[key] = { p: new Path2D(), color: fib.color, band, a: 0, c: 0 });
-    path.a += fib.alpha; path.c++;
-    path.p.moveTo(xy[0], xy[1]);
-    for (let i = 1; i < n - 1; i++) {                                    // courbes lissées
-      const mx = (xy[i * 2] + xy[i * 2 + 2]) / 2, my = (xy[i * 2 + 1] + xy[i * 2 + 3]) / 2;
-      path.p.quadraticCurveTo(xy[i * 2], xy[i * 2 + 1], mx, my);
-    }
+    const band = Math.max(0, Math.min(3, Math.floor((zsum / (xy.length / 2) + 1) * 2)));
+    const key = FIBERS[j].c * 4 + band, p = paths[key] || (paths[key] = new Path2D());
+    p.moveTo(xy[0], xy[1]);
+    for (let i = 2; i < xy.length - 2; i += 2)
+      p.quadraticCurveTo(xy[i], xy[i + 1], (xy[i] + xy[i + 2]) / 2, (xy[i + 1] + xy[i + 3]) / 2);
   }
-
-  ctx.save();
-  ctx.globalCompositeOperation = "lighter";    // les croisements s'additionnent et brillent
+  ctx.clearRect(0, 0, w, w);
+  ctx.globalCompositeOperation = sombre ? "lighter" : "source-over";   // sur fond sombre, les croisements brillent
   ctx.lineCap = "round";
-  for (const k in paths) {
-    const g = paths[k];
-    const depth = 0.45 + 0.55 * (g.band + 0.5) / DEPTH_BANDS;           // l'arrière s'estompe
-    ctx.strokeStyle = `rgba(${g.color},${Math.min(0.85, (g.a / g.c) * depth * bright)})`;
-    ctx.lineWidth = (0.6 + 0.45 * depth) * dpr;
-    ctx.stroke(g.p);
+  for (const key in paths) {
+    const depth = 0.45 + 0.55 * (key % 4 + 0.5) / 4;                   // l'arrière s'estompe
+    ctx.strokeStyle = orbCouleurs[key >> 2];
+    ctx.globalAlpha = Math.min(0.9, (petit ? 0.55 : 0.36) * depth * bright);
+    ctx.lineWidth = (0.6 + 0.45 * depth) * dpr * (mini ? 0.8 : 1);
+    ctx.stroke(paths[key]);
   }
-  // halo très léger au cœur
-  const halo = ctx.createRadialGradient(cx, cy, 0, cx, cy, R * 1.15);
-  halo.addColorStop(0, `rgba(126,204,184,${0.035 * bright})`);
-  halo.addColorStop(1, "rgba(126,204,184,0)");
-  ctx.fillStyle = halo; ctx.beginPath(); ctx.arc(cx, cy, R * 1.15, 0, TAU); ctx.fill();
-  ctx.restore();
 }
-draw();
+requestAnimationFrame(draw);
 
 /* ---------------------------------------------------------- voice session (Gradium + Claude, via le serveur local) */
 const RATE = 24000, FRAME = 1920;            // 80 ms à 24 kHz, format attendu par Gradium
 let ws = null, ac = null, micStream = null, micSrc = null, workletNode = null, outGain = null;
-let playHead = 0, sources = [], idleTimer = null, newReply = true;
+let playHead = 0, sources = [], idleTimer = null;
 
 // Capture micro -> PCM 16 bits 24 kHz mono, par paquets de 80 ms.
 const WORKLET = `
@@ -632,7 +481,10 @@ registerProcessor("capture", Capture);`;
 
 async function start() {
   if (ws) return stop();
-  statusEl.innerHTML = "<b>connexion…</b>";
+  if (orbMode === "connecting") return;
+  setMode("connecting");
+  chargerEnv();                 // branche et serveurs MCP ont pu changer
+  let micro = null;
   try {
     ac = new AudioContext();
     outGain = ac.createGain();
@@ -650,26 +502,30 @@ async function start() {
     } catch (micErr) {
       if (micStream) micStream.getTracks().forEach(t => t.stop());
       micStream = micSrc = null;
-      addCard("Micro indisponible", `Le micro n'a pas pu être ouvert (${micErr.message}). Tu peux écrire à ${NOM} dans le champ sous l'orbe.`, "warning");
+      micro = `Le micro n'a pas pu être ouvert (${micErr.message}). Vous pouvez écrire à ${NOM} dans le champ de saisie.`;
     }
     await snapshotDevices().catch(() => {});   // référence pour repérer un casque branché ensuite
 
-    const sock = new WebSocket(`ws://${location.host}/ws`);
+    const sock = new WebSocket(`ws://${location.host}/ws?conv=${cid}&espace=${encodeURIComponent(conv().espace)}`);
     sock.binaryType = "arraybuffer";
     sock.onmessage = (e) => typeof e.data === "string" ? handleEvent(JSON.parse(e.data)) : playPcm(e.data);
+    const ouverte = cid;
     await new Promise((res, rej) => { sock.onopen = res; sock.onerror = () => rej(new Error("serveur injoignable")); });
     sock.onclose = () => {
-      if (ws === sock) { stop(); statusEl.innerHTML = `<b style="color:var(--err)">déconnecté</b> · clique l'orbe pour relancer`; }
+      if (ws === sock) { stop(); statusEl.innerHTML = `<b class="ko">Déconnecté</b> · cliquez sur l'orbe pour relancer`; }
     };
     ws = sock;
+    if (cid !== ouverte) send({ type: "conversation", id: cid, espace: conv().espace });
+    if (large() && memo.lire("victor-droite") !== "0") app.classList.remove("noR");
+    rafraichir();
+    if (micro) addCard("Micro indisponible", micro, "warning");
   } catch (err) {
     stop();
-    statusEl.innerHTML = `<b style="color:var(--err)">erreur</b> · ${esc(err.message)}`;
+    statusEl.innerHTML = `<b class="ko">Connexion impossible</b> · ${esc(err.message)}`;
   }
 }
 
 function stop() {
-  orbMode = "idle";
   const sock = ws; ws = null;
   if (sock) sock.close();
   clearAudio();
@@ -678,9 +534,12 @@ function stop() {
   micStream = micSrc = ac = workletNode = outGain = null;
   analyserIn = analyserOut = null;
   setEar(false);
-  statusEl.innerHTML = "clique l'orbe pour <b>initialiser</b>";
+  finirBulles(conv());
+  rafraichir();
+  setMode("idle");
 }
-orb.addEventListener("click", start);
+$("orbeAccueil").addEventListener("click", start);
+$("orbeSaisie").addEventListener("click", start);
 
 /* ---------------------------------------------------------- Néméton dans un onglet réutilisé */
 // Un onglet ouvert par cette page peut être renvoyé ailleurs par elle : changer
@@ -837,90 +696,167 @@ function clearAudio() {
 
 /* ---------------------------------------------------------- nom de l'assistant (VICTOR ou VICTORINE, selon la voix) */
 let NOM = "VICTOR";
+const STATES = {
+  idle: () => `Cliquez sur l'orbe pour ${conv().fil.children.length ? "vous reconnecter" : "vous connecter"}`,
+  connecting: () => "<b>Connexion…</b>",
+  listening: () => "<b>À l'écoute</b>",
+  thinking: () => "<b>Réflexion…</b>",
+  speaking: () => `<b>${esc(NOM)} parle</b> · parlez ou appuyez sur Échap pour l'interrompre`,
+};
+function setMode(m) {
+  orbMode = m;
+  if (STATES[m]) statusEl.innerHTML = STATES[m]();
+  const l = `${m === "idle" ? "Connecter" : "Déconnecter"} ${NOM}`;
+  for (const id of ["orbeAccueil", "orbeSaisie"]) { $(id).setAttribute("aria-label", l); $(id).title = l; }
+}
 function setNom(nom) {
-  if (!nom) return;
-  NOM = nom;
-  const pointe = nom.split("").join(".") + ".";
-  document.getElementById("nom").textContent = "◈ " + pointe;
-  document.title = pointe;
-  const ask = document.querySelector("#ask input");
-  ask.placeholder = `… ou écris à ${nom}, puis Entrée`;
-  ask.setAttribute("aria-label", `Écrire à ${nom}`);
-  STATES.speaking = `<b>${nom} parle</b> · parlez pour l'interrompre`;
-  if (orbMode === "speaking") statusEl.innerHTML = STATES.speaking;
+  if (nom) NOM = nom;
+  $("nom").textContent = document.title = NOM;
+  $("saisie").placeholder = `Parlez, ou écrivez à ${NOM}`;
+  $("saisie").setAttribute("aria-label", `Écrire à ${NOM}`);
+  if (orbMode !== "idle" || !statusEl.textContent) setMode(orbMode);
+}
+
+/* ---------------------------------------------------------- conversations, rangées par projet (espace de travail) */
+// Elles vivent dans cette page ; le serveur garde de son côté le fil envoyé à Claude,
+// en mémoire : on peut en changer ou se reconnecter, mais pas recharger la page.
+let ENV = { espaces: [{ nom: "defaut", dossier: "", branche: null, mcp: [] }], defaut: "defaut", outils: [] };
+let CONVS = [], cid = null;
+const TACHES = new Map();      // id -> { task, conv, debut }
+const conv = () => CONVS.find((c) => c.id === cid);
+const projet = () => ENV.espaces.find((e) => e.nom === conv().espace) || ENV.espaces[0];
+
+function creerConv(espace) {
+  const vide = CONVS.find((c) => c.espace === espace && !c.fil.children.length);
+  if (vide) return vide;                                   // pas deux conversations vides côte à côte
+  const c = { id: Date.now().toString(36) + Math.random().toString(36).slice(2, 10), espace, titre: "",
+              fil: document.createElement("div"), ctx: null, rapports: [], moi: null, lui: null };
+  c.fil.className = "fil"; c.fil.hidden = true;
+  feedEl.append(c.fil); filObs.observe(c.fil);
+  CONVS.unshift(c);
+  return c;
+}
+function ouvrirConv(c) {
+  if (c.id !== cid) {
+    const avant = conv();
+    if (avant) { avant.fil.hidden = true; finirBulles(avant); }
+    cid = c.id; c.fil.hidden = false;
+    clearAudio();
+    send({ type: "conversation", id: c.id, espace: c.espace });
+    if (avant) redessinerRapports();
+  }
+  if (etroit()) app.classList.add("noL");
+  rafraichir(); auBas(true);
+  if (!ws) setMode("idle");
+}
+/* L'orbe est en grand tant qu'il n'y a ni connexion ni échange à lire ; ensuite, dans la saisie. */
+function rafraichir() {
+  const c = conv();
+  app.classList.toggle("accueil", !ws && !c.fil.children.length);
+  $("titre").textContent = app.classList.contains("accueil") ? "" : c.titre || "Nouvelle conversation";
+  const actifs = new Set([...TACHES.values()].filter((x) => x.task.status === "running").map((x) => x.task.espace));
+  $("tree").innerHTML = ENV.espaces.map((e) => {
+    const ici = e.nom === c.espace;
+    const siennes = CONVS.filter((x) => x.espace === e.nom && (x.fil.children.length || x === c));
+    return `<button type="button" class="row proj" data-p="${esc(e.nom)}" aria-expanded="${ici}" title="${esc(e.desc || e.dossier)}">${ICONES.dossier}<span>${esc(e.nom === "defaut" ? "Général" : e.nom)}</span>${actifs.has(e.nom) ? `<i role="img" aria-label="Tâche en cours"></i>` : ""}</button>`
+      + (ici ? siennes.map((x) => `<button type="button" class="row conv" data-c="${x.id}" aria-current="${x === c}"><span>${esc(x.titre || "Nouvelle conversation")}</span></button>`).join("") : "");
+  }).join("");
+  panneauDroit();
+}
+$("tree").addEventListener("click", (e) => {
+  const b = e.target.closest("button");
+  if (!b) return;
+  if (b.dataset.c) ouvrirConv(CONVS.find((c) => c.id === b.dataset.c));
+  else if (b.dataset.p !== conv().espace) ouvrirConv(CONVS.find((c) => c.espace === b.dataset.p) || creerConv(b.dataset.p));
+});
+$("new").addEventListener("click", () => { ouvrirConv(creerConv(conv().espace)); $("saisie").focus(); });
+
+/* ---------------------------------------------------------- fil de la conversation */
+let suivre = true;             // suit le fil, sauf si on est remonté lire
+let hautAvant = 0;
+feedEl.addEventListener("scroll", () => {
+  const y = feedEl.scrollTop;
+  if (feedEl.scrollHeight - y - feedEl.clientHeight < 80) suivre = true;
+  else if (y < hautAvant) suivre = false;
+  hautAvant = y;
+});
+const filObs = new ResizeObserver(() => auBas());   // graphiques et tableaux grandissent après coup
+function auBas(force) {
+  if (force) suivre = true;
+  if (suivre) feedEl.scrollTop = feedEl.scrollHeight;
+}
+function poser(el, c = conv()) {
+  const premier = !c.fil.children.length;
+  c.fil.append(el);
+  if (premier && c === conv()) rafraichir();
+  if (c === conv()) requestAnimationFrame(() => auBas());
+  return el;
+}
+function bulle(cls, texte) { const p = document.createElement("p"); p.className = cls; p.textContent = texte; return p; }
+function finirBulles(c) {
+  if (c.moi) c.moi.remove();   // phrase commencée, jamais finie : le serveur l'a oubliée aussi
+  c.moi = c.lui = null;
+}
+function dire(texte, fini) {   // ce que dit l'utilisateur, mot à mot puis en entier
+  const c = conv();
+  if (!c.moi) c.moi = poser(bulle("u partiel", ""));
+  c.moi.textContent = texte; c.lui = null;
+  if (fini) {
+    c.moi.classList.remove("partiel"); c.moi = null;
+    if (!c.titre) { c.titre = texte.length > 46 ? texte.slice(0, 45).trimEnd() + "…" : texte; rafraichir(); }
+    auBas(true);
+  } else auBas();
+}
+function repondre(delta) {     // ce que dit VICTOR, au fil de l'eau
+  const c = conv();
+  const txt = delta.replace(/[*#`_~]/g, "");
+  if (!c.lui) { if (!txt.trim()) return; c.lui = poser(bulle("v", "")); }
+  c.lui.textContent += c.lui.textContent ? txt : txt.trimStart();
+  auBas();
 }
 
 /* ---------------------------------------------------------- événements du serveur */
-const STATES = {
-  listening: `<b>à l'écoute</b> · à votre service, monsieur`,  // titre remplacé par /api/settings
-  thinking: `<b>réflexion…</b>`,
-  speaking: `<b>VICTOR parle</b> · parlez pour l'interrompre`,  // nom remplacé par /api/settings
-};
-fetch("/api/settings").then(r => r.json()).then(d => {
-  const titre = (d.values && d.values.VICTOR_TITRE) || "monsieur";
-  STATES.listening = `<b>à l'écoute</b> · à votre service, ${esc(titre)}`;
-  setNom(d.nom);
-  if (orbMode === "listening") statusEl.innerHTML = STATES.listening;
-}).catch(() => {});
-
-function setEar(open) {
-  hintEl.textContent = `SYSTÈME LOCAL · GRADIUM · CLAUDE CODE · OREILLE ${open ? "ACTIVE" : "EN VEILLE"}`;
-}
+function setEar(open) { oreille = open; panneauDroit(); }
+let oreille = false;
 
 function handleEvent(ev) {
   switch (ev.type) {
-    case "state":
-      orbMode = ev.state;
-      if (STATES[ev.state]) statusEl.innerHTML = STATES[ev.state];
+    case "state": setMode(ev.state); break;
+    case "ear": setEar(ev.open); break;
+    case "user_partial": dire(ev.text, false); break;
+    case "user_final": dire(ev.text, true); break;
+    case "assistant_text": repondre(ev.delta); break;
+    case "assistant_break":
+    case "assistant_done": conv().lui = null; break;
+    case "conversation": {
+      // Le serveur a redémarré depuis : l'échange affiché, lui, n'en a plus souvenir.
+      const c = CONVS.find((x) => x.id === ev.id);
+      if (c && c.titre && !ev.reprise)
+        poser(bulle("small coupure", `${NOM} a redémarré et ne se souvient pas de ce qui précède.`), c);
       break;
-    case "ear":
-      setEar(ev.open);
+    }
+    case "contexte": {
+      const c = CONVS.find((x) => x.id === ev.id);
+      if (c) { c.ctx = ev; panneauDroit(); }
       break;
-    case "user_partial":
-    case "user_final":
-      transcriptEl.classList.add("user");
-      transcriptEl.textContent = `« ${ev.text} »`;
-      newReply = true;
-      break;
-    case "assistant_text":
-      if (newReply) { transcriptEl.textContent = ""; transcriptEl.classList.remove("user"); newReply = false; }
-      transcriptEl.textContent += ev.delta.replace(/[*#`_~]/g, "");
-      break;
-    case "assistant_done":
-      newReply = true;
-      break;
-    case "clear_audio":
-      clearAudio();
-      break;
-    case "card":
-      addCard(ev.title || "Info", ev.content || "", ev.kind || "info");
-      break;
-    case "open_nemeton":
-      openNemeton(ev.url);
-      break;
-    case "open_tab":
-      openTab(ev.url);
-      break;
+    }
+    case "clear_audio": clearAudio(); break;
+    case "card": addCard(ev.title || "Info", ev.content || "", ev.kind || "info"); break;
+    case "open_nemeton": openNemeton(ev.url); break;
+    case "open_tab": openTab(ev.url); break;
     case "report":
       try { showReport(ev.report || {}); } catch (err) { addCard("Rapport", String(err), "warning"); }
       break;
-    case "task_started":
-      addTaskCard(ev.task.id, ev.task.title, ev.multi_espaces ? ev.task.espace : null);
-      break;
-    case "task_update":
-      updateTaskCard(ev.task);
-      break;
-    case "error":
-      addCard("Erreur", ev.message || "erreur inconnue", "warning");
-      break;
+    case "task_started": suivreTache(ev.task); break;
+    case "task_update": majTache(ev.task); break;
+    case "error": addCard("Erreur", ev.message || "erreur inconnue", "warning"); break;
   }
 }
 
 /* écrire au lieu de parler */
-document.getElementById("ask").addEventListener("submit", async (e) => {
+$("ask").addEventListener("submit", async (e) => {
   e.preventDefault();
-  const input = e.target.querySelector("input");
-  const text = input.value.trim();
+  const input = $("saisie"), text = input.value.trim();
   if (!text) return;
   if (!ws) await start();
   if (!ws) return;
@@ -929,16 +865,10 @@ document.getElementById("ask").addEventListener("submit", async (e) => {
   input.value = "";
 });
 document.addEventListener("keydown", (e) => {
-  if (e.key === "Escape" && setPanel.classList.contains("open")) { closeSettings(); return; }
-  if (e.key === "Escape" && ws) { clearAudio(); send({ type: "interrupt" }); }
+  if (e.key === "Escape" && ws && !setPanel.open) { clearAudio(); send({ type: "interrupt" }); }
 });
 
-function cancelTask(_unused, id) { send({ type: "cancel_task", id }); }
-
-/* ---------------------------------------------------------- display cards */
-function esc(s) {
-  return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-}
+/* ---------------------------------------------------------- fiches */
 function mdLite(s) {
   // minimal markdown: **bold**, `code`, "- " bullets
   let html = esc(s)
@@ -960,165 +890,177 @@ function mdLite(s) {
 }
 
 function addCard(title, content, kind) {
-  const el = document.createElement("div");
-  el.className = `card ${kind}`;
-  el.innerHTML = `<h3><span>${esc(title)}</span><span class="x" title="fermer">✕</span></h3>
-    <div class="body${window.marked && window.DOMPurify ? " md" : ""}">${mdRender(content)}</div>`;
-  el.querySelector(".x").addEventListener("click", () => el.remove());
-  // un clic sur le titre replie ou rouvre ; rouverte à la main, elle ne se replie plus seule
-  el.querySelector("h3 > span").addEventListener("click", () => {
-    el.dataset.epinglee = el.classList.contains("repliee") ? "1" : "";
-    el.classList.toggle("repliee");
-  });
-  el.dataset.nee = Date.now();
+  const el = document.createElement("section");
+  const md = window.marked && window.DOMPurify;
+  el.className = `card ${kind}` + (title === "Lancement" ? " lancement" : "");   // simple ligne d'activité
+  el.innerHTML = `<h3>${esc(title)}</h3><div class="body${md ? " md" : ""}">${mdRender(content)}</div>`;
   addClipButtons(el, kind);
-  cardsEl.prepend(el);
-  // keep at most 6 cards
-  while (cardsEl.children.length > 6) cardsEl.lastChild.remove();
+  conv().lui = null;
+  poser(el);
 }
-
-// Repli automatique : 20 s après son apparition, une fiche se réduit à son titre.
-// La plus récente reste dépliée tant que VICTOR réfléchit ou parle (il la commente).
-const REPLI_MS = 20000;
-setInterval(() => {
-  const occupe = orbMode === "speaking" || orbMode === "thinking";
-  [...cardsEl.querySelectorAll(".card:not(.repliee)")].forEach((el, i) => {
-    if (el.dataset.epinglee || Date.now() - Number(el.dataset.nee) < REPLI_MS) return;
-    if (occupe && el === cardsEl.firstElementChild) return;
-    el.classList.add("repliee");
-  });
-}, 1000);
-
-/* ---------------------------------------------------------- report dashboard */
-// Series palette validated for dark surfaces (CVD-safe, dataviz checks pass).
-let _apex = null, _grid = null;
-
 function mdRender(text) {
-  if (window.marked && window.DOMPurify) {
-    return DOMPurify.sanitize(marked.parse(text, { breaks: true }));
-  }
-  return mdLite(text); // offline fallback
+  if (window.marked && window.DOMPurify) return DOMPurify.sanitize(marked.parse(text, { breaks: true }));
+  return mdLite(text); // sans réseau
 }
 
+/* ---------------------------------------------------------- rapports, dans le fil */
 function showReport(r) {
-  lastReport = r;
-  const fs = FS_STEPS[fsIdx];
-  const rep = document.getElementById("report");
-  document.getElementById("rtitle").textContent = r.title || "Rapport";
-
-  // KPI tiles
-  const kpisEl = document.getElementById("kpis");
-  kpisEl.innerHTML = "";
-  for (const k of (r.kpis || []).slice(0, 4)) {
-    const d = k.delta ? `<div class="d ${String(k.delta).trim().startsWith("-") ? "neg" : ""}">${esc(k.delta)}</div>` : "";
-    kpisEl.insertAdjacentHTML("beforeend",
-      `<div class="kpi"><div class="l">${esc(k.label)}</div><div class="v">${esc(k.value)}</div>${d}</div>`);
-  }
-
-  // Chart (ApexCharts)
-  const chartEl = document.getElementById("rchart");
-  if (_apex) { _apex.destroy(); _apex = null; }
-  chartEl.innerHTML = "";
-  const c = r.chart;
-  if (c && window.ApexCharts && (c.series || []).length) {
-    const donut = c.type === "donut";
-    const nSeries = donut ? (c.categories || []).length : c.series.length;
-    const opts = {
-      chart: { type: c.type || "line", height: Math.round(280 * Math.min(fs, 1.4)), background: "transparent",
-               toolbar: { show: false }, foreColor: THEME.dim,
-               fontFamily: "Rajdhani, sans-serif" },
-      theme: { mode: "dark" },
-      colors: THEME.series,
-      stroke: { width: 2, curve: "straight" },
-      grid: { borderColor: `rgba(${THEME.a1},.12)`, strokeDashArray: 3 },
-      dataLabels: { enabled: false },
-      legend: { show: nSeries > 1, labels: { colors: THEME.text }, fontSize: `${Math.round(13 * fs)}px` },
-      tooltip: { theme: "dark", style: { fontSize: `${Math.round(12 * fs)}px` } },
-      yaxis: { labels: { style: { fontSize: `${Math.round(12 * fs)}px` } } },
-      series: donut ? c.series[0].data : c.series,
-    };
-    if (donut) opts.labels = c.categories || [];
-    else opts.xaxis = { categories: c.categories || [], labels: { style: { fontSize: `${Math.round(12 * fs)}px` } } };
-    if (c.type === "area") opts.fill = { type: "gradient", gradient: { opacityFrom: .3, opacityTo: .02 } };
-    _apex = new ApexCharts(chartEl, opts);
-    _apex.render();
-  }
-
-  // Table (Grid.js)
-  const tableEl = document.getElementById("rtable");
-  if (_grid) { _grid.destroy(); _grid = null; }
-  tableEl.innerHTML = "";
+  const el = document.createElement("section");
+  el.className = "rep";
+  el.innerHTML = `<h3>${esc(r.title || "Rapport")}</h3><div class="kpis">${(r.kpis || []).slice(0, 4).map((k) =>
+    `<div><b>${esc(k.value)}</b><span class="small">${esc(k.label)}</span>${k.delta
+      ? ` <i class="${String(k.delta).trim().startsWith("-") ? "neg" : ""}">${esc(k.delta)}</i>` : ""}</div>`).join("")}</div>
+    <div class="rchart"></div><div class="rtable"></div><div class="md">${r.markdown ? mdRender(r.markdown) : ""}</div>`;
+  conv().lui = null;
+  poser(el);
+  const rap = { r, el, apex: null };
+  conv().rapports.push(rap);
+  dessinerGraphique(rap);
   const t = r.table;
-  if (t && window.gridjs && (t.rows || []).length) {
-    _grid = new gridjs.Grid({
-      columns: t.columns || [],
-      data: t.rows,
-      sort: true,
-      search: t.rows.length > 8,
+  if (t && window.gridjs && (t.rows || []).length)
+    new gridjs.Grid({ columns: t.columns || [], data: t.rows, sort: true, search: t.rows.length > 8,
       pagination: t.rows.length > 12 ? { limit: 10 } : false,
-      style: { table: { "font-family": "Rajdhani, sans-serif" } },
-    });
-    _grid.render(tableEl);
+      language: { search: { placeholder: "Rechercher…" }, noRecordsFound: "Aucune ligne",
+        pagination: { previous: "Précédent", next: "Suivant", showing: "Lignes", to: "à", of: "sur", results: () => "" } },
+    }).render(el.querySelector(".rtable"));
+}
+function dessinerGraphique(rap) {
+  const c = rap.r.chart, chartEl = rap.el.querySelector(".rchart"), fs = FS_STEPS[fsIdx];
+  if (rap.apex) { rap.apex.destroy(); rap.apex = null; }
+  chartEl.innerHTML = "";
+  if (!(c && window.ApexCharts && (c.series || []).length)) return;
+  const donut = c.type === "donut", nSeries = donut ? (c.categories || []).length : c.series.length;
+  const petit = { style: { fontSize: `${Math.round(12 * fs)}px` } };
+  const opts = {
+    chart: { type: c.type || "line", height: Math.round(280 * Math.min(fs, 1.4)), background: "transparent",
+             toolbar: { show: false }, foreColor: couleur("--ink2"), fontFamily: "Hanken Grotesk, sans-serif" },
+    theme: { mode: sombre ? "dark" : "light" },
+    colors: [couleur("--s1"), couleur("--s2"), couleur("--s3")],
+    stroke: { width: c.type === "bar" ? 0 : 2, curve: "straight" },
+    grid: { borderColor: couleur("--line"), strokeDashArray: 3 },
+    dataLabels: { enabled: false },
+    legend: { show: nSeries > 1, labels: { colors: couleur("--ink") }, fontSize: `${Math.round(13 * fs)}px` },
+    tooltip: { theme: sombre ? "dark" : "light", ...petit },
+    yaxis: { labels: petit },
+    series: donut ? c.series[0].data : c.series,
+  };
+  if (donut) opts.labels = c.categories || [];
+  else opts.xaxis = { categories: c.categories || [], labels: petit };
+  if (c.type === "area") opts.fill = { type: "gradient", gradient: { opacityFrom: .3, opacityTo: .02 } };
+  rap.apex = new ApexCharts(chartEl, opts);
+  Promise.resolve(rap.apex.render()).then(() => auBas());
+}
+function redessinerRapports() { if (cid) for (const rap of conv().rapports) dessinerGraphique(rap); }
+
+/* ---------------------------------------------------------- tâches Claude Code : une ligne dans le fil, une fiche à droite */
+const duree = (s) => s < 60 ? `${s} s` : `${Math.floor(s / 60)} min` + (s % 60 ? ` ${String(s % 60).padStart(2, "0")}` : "");
+function etatTache(x) {
+  const s = Math.max(0, Math.round((x.fin || Date.now()) / 1000 - x.debut / 1000));
+  return { running: `En cours, ${duree(s)}`, done: `Terminée en ${duree(s)}`, cancelled: "Annulée" }[x.task.status] || "Erreur";
+}
+function suivreTache(task) {
+  const c = conv(), el = document.createElement("details");
+  el.innerHTML = `<summary>${ICONES.invite}<b></b><span class="st"></span></summary><div class="out"></div>`;
+  el.querySelector("b").textContent = task.title;
+  c.lui = null;
+  const x = { task, conv: c, debut: Date.now(), fin: null, fil: el, cote: document.createElement("div") };
+  x.cote.innerHTML = `<b></b>${ENV.espaces.length > 1 ? `<span class="small">${esc(task.espace)}</span>` : ""}<div><span class="st"></span><button type="button"></button></div>`;
+  x.cote.querySelector("b").textContent = task.title;
+  x.cote.querySelector("button").addEventListener("click", async () => {
+    if (x.task.status !== "running") { x.cote.remove(); x.retiree = true; panneauDroit(); return; }
+    if (ws) send({ type: "cancel_task", id: task.id });
+    else { await fetch(`/api/task/${task.id}/cancel`, { method: "POST" }).catch(() => {}); releverTaches(); }
+  });
+  TACHES.set(task.id, x);
+  tasksEl.prepend(x.cote);
+  poser(el);
+  peindreTache(x); rafraichir();
+}
+function peindreTache(x) {
+  const etat = etatTache(x);
+  x.fil.className = `etape ${x.task.status}`; x.cote.className = `task ${x.task.status}`;
+  for (const el of [x.fil, x.cote]) el.querySelector(".st").textContent = etat;
+  x.cote.querySelector("button").textContent = x.task.status === "running" ? "Annuler" : "Retirer";
+  x.fil.querySelector(".out").textContent = (x.task.output || "").slice(0, 8000)
+    || (x.task.status === "running" ? "Claude Code travaille…" : "Aucune sortie.");
+}
+function majTache(task) {
+  const x = TACHES.get(task.id);
+  if (!x || x.task.status !== "running") return;
+  x.task = task;
+  if (task.status !== "running") x.fin = Date.now();
+  peindreTache(x);
+  if (task.status !== "running") rafraichir();
+}
+setInterval(() => { for (const x of TACHES.values()) if (x.task.status === "running") peindreTache(x); }, 1000);
+// Le serveur n'annonce la fin d'une tâche qu'à la session qui l'a lancée : après
+// une déconnexion, la page va donc chercher elle-même où elles en sont.
+async function releverTaches() {
+  for (const x of TACHES.values()) {
+    if (x.task.status !== "running") continue;
+    try {
+      const r = await fetch(`/api/task/${x.task.id}`);
+      if (r.ok) majTache(await r.json());
+      else if (r.status === 404) majTache({ ...x.task, status: "error", output: "Tâche perdue : le serveur a redémarré." });
+    } catch (_) { /* serveur arrêté : on réessaiera */ }
   }
-
-  // Markdown notes
-  document.getElementById("rmd").innerHTML = r.markdown ? mdRender(r.markdown) : "";
-
-  rep.classList.add("open");
 }
+setInterval(releverTaches, 5000);
 
-/* ---------------------------------------------------------- task cards */
-function addTaskCard(id, title, espace) {
-  emptyEl.remove();
-  const el = document.createElement("div");
-  el.className = "task"; el.id = `task-${id}`;
-  const badge = espace ? `<span class="esp" title="espace de travail">${esc(espace)}</span>` : "";
-  el.innerHTML = `<div class="t">${esc(title)}${badge}</div>
-    <div class="s"><span class="dot"></span><span class="lbl">Claude Code travaille…</span> <span class="chrono">0s</span>
-    <span class="cancel" title="annuler">✕</span></div>
-    <div class="out"></div>`;
-  el.querySelector(".cancel").addEventListener("click", () => cancelTask(null, id));
-  tasksEl.prepend(el);
-  el.dataset.start = Date.now();
-  el._timer = setInterval(() => {
-    el.querySelector(".chrono").textContent = Math.round((Date.now() - el.dataset.start) / 1000) + "s";
-  }, 1000);
-}
-
-function updateTaskCard(task) {
-  const el = document.getElementById(`task-${task.id}`);
-  if (!el) return;
-  if (task.status !== "running") {
-    clearInterval(el._timer);
-    const cls = { done: "done", cancelled: "cancelled" }[task.status] || "error";
-    const lbl = { done: "Terminé", cancelled: "Annulée" }[task.status] || "Erreur";
-    el.classList.add(cls);
-    el.querySelector(".lbl").textContent = lbl;
-    el.querySelector(".out").textContent = (task.output || "").slice(0, 1200);
-    // la croix n'annule plus : elle retire la session terminée du panneau
-    const c = el.querySelector(".cancel");
-    if (c) {
-      c.title = "fermer";
-      c.replaceWith(c.cloneNode(true));          // retire l'écouteur « annuler »
-      el.querySelector(".cancel").addEventListener("click", () => removeTaskCard(el));
-    }
+/* ---------------------------------------------------------- panneau de droite */
+const nb = (n) => n.toLocaleString("fr-FR");
+const liste = (lignes) => `<dl>${lignes.map(([k, v, w]) => `<dt>${k}</dt><dd${w ? ' class="warn"' : ""}>${esc(v)}</dd>`).join("")}</dl>`;
+function panneauDroit() {
+  if (!cid) return;
+  const p = projet(), x = conv().ctx;
+  $("empty").hidden = [...TACHES.values()].some((y) => !y.retiree);
+  if (!x) $("contexte").innerHTML = `<p class="small" style="padding:0 4px">Mesuré à la première réponse.</p>`;
+  else {
+    const parts = [["Instructions et outils", x.fixe, "var(--green)"], [x.fixe ? "Conversation" : "Tout compris", x.conversation, "var(--fib2)"]].filter((q) => q[1]);
+    const total = x.fixe + x.conversation;
+    // la fenêtre n'est affichée que pour les modèles dont elle est connue
+    const max = /haiku-4-5/.test(ENV.modele || "") ? 200000 : 0;
+    $("contexte").innerHTML = (max ? `<div class="gauge">${parts.map((q) => `<i style="width:${Math.min(100, q[1] / max * 100)}%;--c:${q[2]}"></i>`).join("")}</div>` : "")
+      + parts.map((q) => `<div class="leg"><i style="--c:${q[2]}"></i>${q[0]}<b>${nb(q[1])}</b></div>`).join("")
+      + `<p class="small" style="padding:6px 4px 0">${nb(total)} jetons${max ? ` sur ${nb(max)}, soit ${nb(Math.round(total / max * 1000) / 10)} %` : ""}</p>`;
   }
+  $("env").innerHTML = liste([["Dossier", p.dossier || "inconnu"], ["Branche", p.branche || "aucune"],
+    ["Cerveau", (ENV.modele || "inconnu").replace(/-\d{8}$/, "")], ["Voix", ENV.voix ? `${ENV.voix}, Gradium` : "inconnue"], ["Oreille", oreille ? "Active" : "En veille"]]);
+  const perm = { bypassPermissions: ["Tout autorisé", 1], acceptEdits: ["Fichiers seulement"], off: ["Comportement d'origine"] }[ENV.permissions] || [ENV.permissions || "inconnues"];
+  const lignes = [["Permissions", ...perm]];
+  if (ENV.ecritures_confirmees && p.nom === "nemeton") lignes.push(["Écritures", "Confirmation à la voix"]);
+  lignes.push(["Durée max", ENV.duree_max ? `${duree(ENV.duree_max)} par tâche` : "inconnue"], ["Serveurs MCP", (p.mcp || []).join(", ") || "aucun"]);
+  $("harnais").innerHTML = liste(lignes) + `<div class="chips">${ENV.outils.map((o) => `<span>${esc(o)}</span>`).join("")}</div>`;
 }
-
-function removeTaskCard(el) {
-  clearInterval(el._timer);
-  el.remove();
-  if (!tasksEl.querySelector(".task")) tasksEl.appendChild(emptyEl);
+async function chargerEnv() {
+  try {
+    const r = await fetch("/api/environnement");
+    if (!r.ok) return;
+    const d = await r.json();
+    const premiere = !ENV.modele;
+    ENV = d;
+    if (premiere) for (const c of CONVS) if (!d.espaces.some((e) => e.nom === c.espace)) c.espace = d.defaut;
+    rafraichir();
+  } catch (_) { /* serveur arrêté : le panneau garde ses dernières valeurs */ }
 }
 
 /* ---------------------------------------------------------- réglages (roue crantée) */
 const setPanel = document.getElementById("settings");
-const setBody = document.getElementById("set-body");
+const setBody = document.getElementById("set-serveur");
 const setMsg = document.getElementById("set-msg");
 const setSave = document.getElementById("set-save");
 const setReset = document.getElementById("set-reset");
 const gearBtn = document.getElementById("gear");
-let setSchema = [], setInitial = {}, setBusy = 0;
+let setSchema = [], setInitial = {}, setBusy = 0, rubrique = "Affichage";
+
+function montrerRubrique(nom) {
+  rubrique = nom;
+  const noms = ["Affichage", ...new Set(setSchema.map((s) => s.group))];
+  $("set-tabs").innerHTML = noms.map((n) => `<button type="button" class="row" data-g="${esc(n)}" aria-current="${n === nom}"><span>${esc(n)}</span></button>`).join("");
+  $("affichage").hidden = nom !== "Affichage";
+  for (const el of setBody.querySelectorAll(".set")) el.hidden = el.dataset.groupe !== nom;
+}
+$("set-tabs").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) montrerRubrique(b.dataset.g); });
 
 function fmtNum(v, step) {
   const d = String(step).includes(".") ? String(step).split(".")[1].length : 0;
@@ -1128,7 +1070,7 @@ function fmtNum(v, step) {
 function settingControl(spec, value) {
   const el = document.createElement("div");
   el.className = "set" + (spec.type === "toggle" ? " toggle" : "");
-  el.dataset.key = spec.key;
+  el.dataset.key = spec.key; el.dataset.groupe = spec.group;
   const id = "set-" + spec.key;
   const help = spec.help ? `<div class="help">${esc(spec.help)}</div>` : "";
   if (spec.type === "range") {
@@ -1178,20 +1120,13 @@ function refreshSettingsState() {
 
 function renderSettings() {
   setBody.innerHTML = "";
-  let group = null;
-  for (const spec of setSchema) {
-    if (spec.group !== group) {
-      group = spec.group;
-      setBody.insertAdjacentHTML("beforeend", `<h3>${esc(group)}</h3>`);
-    }
-    setBody.appendChild(settingControl(spec, setInitial[spec.key]));
-  }
+  for (const spec of setSchema) setBody.appendChild(settingControl(spec, setInitial[spec.key]));
+  montrerRubrique(rubrique);
   refreshSettingsState();
 }
 
 async function openSettings() {
-  setPanel.classList.add("open"); gearBtn.setAttribute("aria-expanded", "true");
-  setBody.innerHTML = `<div class="help">chargement…</div>`;
+  setBody.innerHTML = ""; montrerRubrique("Affichage"); setPanel.showModal();
   try {
     const r = await fetch("/api/settings");
     const data = await r.json();
@@ -1201,10 +1136,9 @@ async function openSettings() {
     setBody.innerHTML = `<div class="err">Réglages indisponibles : ${esc(err.message)}</div>`;
   }
 }
-function closeSettings() { setPanel.classList.remove("open"); gearBtn.setAttribute("aria-expanded", "false"); }
-
-gearBtn.addEventListener("click", () => setPanel.classList.contains("open") ? closeSettings() : openSettings());
-document.getElementById("set-close").addEventListener("click", closeSettings);
+gearBtn.addEventListener("click", openSettings);
+$("set-close").addEventListener("click", () => setPanel.close());
+setPanel.addEventListener("click", (e) => { if (e.target === setPanel) setPanel.close(); });
 setBody.addEventListener("input", refreshSettingsState);
 setBody.addEventListener("change", refreshSettingsState);
 setReset.addEventListener("click", renderSettings);
@@ -1227,6 +1161,8 @@ setSave.addEventListener("click", async () => {
       const el = setBody.querySelector(`.set[data-key="${k}"]`);
       if (el) el.insertAdjacentHTML("beforeend", `<div class="err">${esc(String(msg))}</div>`);
     }
+    const premiere = setBody.querySelector(".err");
+    if (premiere) montrerRubrique(premiere.closest(".set").dataset.groupe);
     refreshSettingsState();
     setMsg.style.color = "var(--err)"; setMsg.textContent = "certaines valeurs sont invalides";
     return;
@@ -1234,7 +1170,7 @@ setSave.addEventListener("click", async () => {
   // .env mis à jour : le serveur se relance, on attend qu'il réponde puis on recharge la page.
   if (ws) stop();
   setMsg.textContent = "redémarrage du serveur…";
-  statusEl.innerHTML = "<b>redémarrage…</b>";
+  statusEl.innerHTML = "<b>Redémarrage…</b>";
   await new Promise(res => setTimeout(res, 1200));
   for (let i = 0; i < 40; i++) {
     try { if ((await fetch("/api/settings", { cache: "no-store" })).ok) { location.reload(); return; } } catch (_) {}
@@ -1286,6 +1222,16 @@ async function clipAction(btn, act, text) {
     clearInterval(tick); flash("✗ échec", 2500);
   }
 }
+
+/* ---------------------------------------------------------- démarrage */
+cid = creerConv(ENV.defaut).id;
+conv().fil.hidden = false;
+setNom(NOM); rafraichir(); chargerEnv();
+fetch("/api/settings").then((r) => r.json()).then((d) => {
+  const titre = (d.values && d.values.VICTOR_TITRE) || "monsieur";
+  $("salut").textContent = `À votre service, ${titre}.`;
+  setNom(d.nom);
+}).catch(() => {});
 </script>
 </body>
 </html>
