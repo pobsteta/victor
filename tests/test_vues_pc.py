@@ -234,6 +234,8 @@ def test_le_serveur_sert_la_page_en_utf8_et_dit_perimee(banc):
     demander(ATLAS)
     r = servir("p1", "atlas")
     texte = r.body.decode("utf-8")
+    # Le bandeau a sa place sous la page : il ne couvre ni attribution ni bouton.
+    assert "html{box-sizing:border-box;padding-bottom:26px}" in texte
     # Signal des fonds de carte (mission 405) : posé avant la page de nemetonmcp.
     assert '<meta name="nemeton-fonds-externes" content="oui">' in texte.split("Forêt atlas")[0]
     assert '<meta charset="utf-8">' in texte and "Forêt atlas" in texte and "lecture seule" in texte and "[hidden]{display:none" in texte

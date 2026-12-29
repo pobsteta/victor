@@ -285,6 +285,9 @@ def page(projet: str, type_vue: str, perimee: bool) -> str:
             # mission 405). Jamais posé sur claude.ai, qui bloque ces images.
             '<meta name="nemeton-fonds-externes" content="oui">\n'
             "<style>body{margin:0}[hidden]{display:none!important}</style>\n"
+            # Le bandeau (bas de fenêtre) a sa bande réservée : sinon il couvre
+            # l'attribution des fonds de carte.
+            "<style>html{box-sizing:border-box;padding-bottom:26px}</style>\n"
             f"{fragment}\n"
             '<div role="status" style="position:fixed;left:50%;bottom:4px;transform:translateX(-50%);'
             f"z-index:10000;background:{fond};color:#fff;font:12px sans-serif;padding:3px 10px;"
