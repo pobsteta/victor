@@ -123,3 +123,88 @@ def test_note_projet_seulement_en_tete_et_a_plusieurs_espaces(depot, monkeypatch
         assert ses.note_projet() == []
 
     asyncio.run(scenario())
+
+
+# ---------------------------------------------- phrase dictée avec une pause
+
+def _dictee(monkeypatch, *suite):
+    """Joue des tours sans Claude ni Gradium ; rend (session, user_final émis)."""
+    horloge = [100.0]
+    monkeypatch.setattr(s.time, "monotonic", lambda: horloge[0])
+    monkeypatch.setattr(s.Session, "start_turn", lambda self: None)
+    monkeypatch.setattr(s, "CONVERSATIONS", cv.Conversations(None))
+    ses = s.Session(None, "pause")
+    monkeypatch.setattr(s, "BARGE_IN", False)
+
+    async def stt_flush():
+        pass
+
+    ses.stt = SimpleNamespace(flush=stt_flush)
+
+    async def jouer():
+        for pas in suite:
+            if callable(pas):
+                pas(ses, horloge)
+            elif pas.startswith("tape:"):
+                await ses.on_control({"type": "text", "text": pas[5:]})
+            else:
+                await ses.on_word(pas)
+                await ses.end_of_turn()
+
+    asyncio.run(jouer())
+    finals = []
+    while not ses.out.empty():
+        e = ses.out.get_nowait()
+        if e["type"] == "user_final":
+            finals.append((e["text"], bool(e.get("suite"))))
+    return ses, finals
+
+
+def _attendre(sec):
+    return lambda ses, h: h.__setitem__(0, h[0] + sec)
+
+
+def _dits(ses):
+    return [e["text"] for e in ses.vue if e["type"] == "user_final"]
+
+
+def test_reprise_apres_pause_meme_bulle(monkeypatch):
+    ses, finals = _dictee(monkeypatch, "Ouvre l'atlas de", _attendre(2), "Marsanet", _attendre(2), "Est")
+    assert finals[-1] == ("Ouvre l'atlas de Marsanet Est", True)
+    assert _dits(ses) == ["Ouvre l'atlas de Marsanet Est"]
+    # Claude reçoit les morceaux comme avant.
+    assert [b["text"] for b in ses.history[-1]["content"]] == ["Ouvre l'atlas de", "Marsanet", "Est"]
+    # Relecture et titre.
+    garde = s.CONVERSATIONS.lire("pause")
+    assert garde["titre"] == "Ouvre l'atlas de Marsanet Est"
+    assert [e["text"] for e in garde["vue"]] == ["Ouvre l'atlas de Marsanet Est"]
+
+
+def _repondre(ses, h):
+    ses.emit({"type": "assistant_text", "delta": "Oui ?"})
+
+
+def _outil(ses, h):
+    ses.history.append({"role": "assistant", "content": [{"type": "tool_use", "id": "a", "name": "x", "input": {}}]})
+    ses.history.append({"role": "user", "content": [{"type": "tool_result", "tool_use_id": "a", "content": ""}]})
+
+
+@pytest.mark.parametrize("entre", [_repondre, _outil, _attendre(6)])
+def test_bulle_a_part(monkeypatch, entre):
+    ses, finals = _dictee(monkeypatch, "un", entre, "deux")
+    assert finals[-1] == ("deux", False)
+    assert _dits(ses) == ["un", "deux"]
+
+
+@pytest.mark.parametrize("suite", [("un", "tape:deux"), ("tape:un", "deux")])
+def test_texte_tape_reste_a_part(monkeypatch, suite):
+    ses, finals = _dictee(monkeypatch, *suite)
+    assert finals == [("un", False), ("deux", False)]
+
+
+def test_bouton_micro_dans_la_page():
+    page = (s.Path(s.__file__).parent / "index.html").read_text(encoding="utf-8")
+    entete = page[page.index("<header>"):page.index("</header>")]
+    assert 'id="micro"' in entete and 'aria-pressed="false"' in entete and "Micro coupé" in entete
+    assert "disabled" in entete and "touche M" in entete
+    assert "t.enabled = !micCoupe" in page and '"Micro coupé" : oreille' in page

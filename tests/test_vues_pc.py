@@ -363,3 +363,12 @@ def test_le_redemarrage_arrete_r(banc, monkeypatch):
 def test_la_page_est_isolee_de_la_fenetre_qui_l_ouvre(banc):
     demander(ATLAS)
     assert servir("p1", "atlas").headers["cross-origin-opener-policy"] == "same-origin"
+
+
+def test_nouvelle_version_de_nemetonmcp_perime_la_vue(tmp_path, monkeypatch):
+    desc = tmp_path / "DESCRIPTION"
+    desc.write_text("Package: nemetonmcp\nVersion: 1.0.0\n")
+    monkeypatch.setattr(vues, "_description", lambda: desc)
+    avant = vues.cle_sources(tmp_path, "atlas")
+    desc.write_text("Package: nemetonmcp\nVersion: 1.1.0\n")
+    assert vues.cle_sources(tmp_path, "atlas") != avant

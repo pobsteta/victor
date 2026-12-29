@@ -197,6 +197,7 @@ haut de la page en supprime une. Pour ne rien écrire, mets
 - « Annule la tâche. »
 
 Pour couper VICTOR au milieu d'une phrase : parle-lui, ou appuie sur **Échap**.
+Pour couper ton micro sans couper sa voix : le bouton micro en haut, ou la touche **M** (au rechargement de la page, le micro est de nouveau actif).
 Pour l'arrêter : reclique sur l'orbe, et ferme le terminal (ou Ctrl+C dedans).
 
 🎧 **Conseil** : avec un casque, tout est parfait. Avec des haut-parleurs, le
