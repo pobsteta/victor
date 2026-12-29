@@ -290,6 +290,10 @@ VICTOR sait piloter les diagnostics forestiers :
   Internet. Les fonctions qui demandent le connecteur Néméton ou Claude
   (modifier le plan, détail d'un indicateur, « Demander à Claude ») ne sont pas
   disponibles dans cette vue ;
+  Sur ces pages, et elles seules, on choisit le fond de carte (simple,
+  OpenStreetMap, OpenTopoMap, photo aérienne ou Plan IGN) : VICTOR le permet
+  par la balise `nemeton-fonds-externes`. Les tuiles sont alors demandées à ces
+  services, avec la seule origine de la page en `Referer`.
 - « Donne-moi le lien de l'Atlas à partager » → la **vue publiée** sur
   claude.ai (registre `data/vues.json` de l'espace `nemeton`). Si elle n'existe
   pas, VICTOR affiche la commande à copier : la publication se fait dans une
