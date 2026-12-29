@@ -9,11 +9,15 @@ import tempfile
 from pathlib import Path
 
 _BAC = Path(tempfile.mkdtemp(prefix="victor-tests-"))
-for _d in ("travail", "projets", "kit"):
+for _d in ("travail", "projets", "kit", "pages"):
     (_BAC / _d).mkdir()
 
 # Valeurs posées de force : un .env ou un shell de développeur ne doit pas les changer.
 os.environ.update({
+    # Aucun test ne lit le .env du poste.
+    "VICTOR_ENV_FILE": "",
+    "VICTOR_VUES_NEMETON": str(_BAC / "pages"),
+    "VICTOR_VUES_CACHE": str(_BAC / "vues-pc"),
     "GRADIUM_API_KEY": "cle-factice",
     "ANTHROPIC_API_KEY": "cle-factice",
     "VICTOR_WORKDIR": str(_BAC / "travail"),
@@ -23,5 +27,6 @@ os.environ.update({
     "NEMETON_MCP_VUES_DIR": str(_BAC / "vues"),
 })
 for _k in ("VICTOR_JOURNAL_DICTEES", "VICTOR_JOURNAL_DICTEES_MAX_MO", "VICTOR_ESPACES",
-           "VICTOR_ESPACES_DESC", "VICTOR_VOICE_ID", "VICTOR_TITRE", "VICTOR_GENRE"):
+           "VICTOR_ESPACES_DESC", "VICTOR_VOICE_ID", "VICTOR_TITRE", "VICTOR_GENRE",
+           "VICTOR_NEMETON_DISTANT", "VICTOR_MODEL", "VICTOR_PERMISSION_MODE", "VICTOR_PORT", "PORT"):
     os.environ.pop(_k, None)

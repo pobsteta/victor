@@ -59,7 +59,7 @@ def test_le_modele_ouvre_la_vue_mais_pas_l_application(espace, monkeypatch):
     async def scenario():
         ses = s.Session(None)
         ses.history = dit("montre-moi Couchey", "oui")
-        assert (await ses.run_tool("nemeton_vue", {"projet": "Couchey", "type": "atlas"}))["ok"]
+        assert (await ses.run_tool("nemeton_vue", {"projet": "Couchey", "type": "selection"}))["ok"]
         envois = [ses.out.get_nowait() for _ in range(ses.out.qsize())]
         assert {"type": "open_tab", "url": URL} in envois
         for outil, args in (("open_nemeton", {}), ("open_url", {"url": "http://localhost:3838/?project=p1"})):

@@ -31,6 +31,7 @@ import contextlib
 import json
 import os
 import re
+import shlex
 import shutil
 import signal
 import subprocess
@@ -44,8 +45,8 @@ from datetime import datetime
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
-from fastapi.responses import FileResponse
+from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
+from fastapi.responses import FileResponse, HTMLResponse
 from pydantic import BaseModel
 
 ROOT = Path(__file__).parent
@@ -56,8 +57,10 @@ CREATE_NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
 
 def load_env():
-    env_file = ROOT / ".env"
-    if env_file.exists():
+    # VICTOR_ENV_FILE : autre fichier de réglages ; vide = aucun (les tests).
+    nom = os.environ.get("VICTOR_ENV_FILE", str(ROOT / ".env"))
+    env_file = Path(nom)
+    if nom and env_file.exists():
         for line in env_file.read_text(encoding="utf-8-sig").splitlines():
             line = line.strip()
             if line and not line.startswith("#") and "=" in line:
@@ -69,6 +72,7 @@ load_env()
 
 import production as prod  # noqa: E402 - lit VICTOR_KIT_VIDEO, donc après load_env()
 import confirmation as conf  # noqa: E402
+import vues  # noqa: E402 - lit VICTOR_VUES_NEMETON, donc après load_env()
 import journal_dictees as jd  # noqa: E402 - lit VICTOR_JOURNAL_DICTEES
 
 import conversations as cv  # noqa: E402 - lit VICTOR_CONVERSATIONS
@@ -272,33 +276,40 @@ mal dictés. S'il répond projet_ambigu, lis les candidats (nom et identifiant
 sous sa forme à dire, voir plus bas)
 et demande lequel, sans jamais choisir ; projet_introuvable : dis-le.
 Après le texte de la fiche, termine TOUJOURS par une question courte qui
-propose l'Atlas : si atlas_url est présent, « Voulez-vous que j'ouvre l'Atlas
-de X ? » ; s'il répond oui, appelle directement open_url avec atlas_url, sans
-déléguer (si atlas_a_jour est faux, précise d'abord que l'Atlas publié montre
-les résultats d'avant le dernier calcul). Sans atlas_url, propose plutôt de
-publier l'Atlas (délégation dans l'espace nemeton, voir plus bas). N'ouvre
-jamais l'Atlas sans son accord.
+propose l'Atlas : « Voulez-vous que j'ouvre l'Atlas de X ? » ; s'il répond
+oui, appelle nemeton_vue avec le type atlas. N'ouvre jamais l'Atlas sans son
+accord.
 
-Pour MONTRER un projet Néméton, ouvre TOUJOURS une vue publiée sur claude.ai
-(artéfact), jamais l'application :
+Pour MONTRER un projet Néméton, appelle nemeton_vue avec le projet et le
+type, jamais l'application :
 - « ouvre / montre l'Atlas, la carte, les résultats, la synthèse de X » ->
   vue atlas ;
-- « la sélection de parcelles de <commune> » -> vue selection ;
-- « le calcul de X » -> vue calcul ; « le plan d'actions de X » -> vue plan ;
+- « le plan d'actions de X » -> vue plan ;
 - « les cartes, la santé des forêts, le dépérissement (FORDEAD, FAST,
   RECONFORT), l'accessibilité ou le climat de la régénération de X » -> vue
-  cartes.
-Appelle d'abord nemeton_vue avec le projet et le type : si la vue est déjà
-publiée, elle s'ouvre aussitôt, sans phrase d'attente (si a_jour est faux,
-précise qu'elle montre les résultats d'avant le dernier calcul). S'il répond
-deleguer = vrai, délègue dans l'espace nemeton (« ouvre la vue Atlas du projet
-X, et termine par le bloc vue »). Le résultat se termine par un bloc JSON
-{"vue": {"type": …, "projet": …, "url": "https://claude.ai/artifact/…"}} :
-appelle alors open_url avec cette url, puis dis simplement « l'Atlas de X
-s'ouvre dans le navigateur ». Ne lis JAMAIS une URL à voix haute. Sans bloc
-vue, dis en une phrase que la vue n'a pas pu être ouverte et pourquoi, d'après
-le résultat de la tâche ; si elle n'a jamais été publiée, propose de la publier
-depuis une session Claude Code interactive.
+  cartes ;
+- « la sélection de parcelles de <commune> » -> vue selection ;
+- « le calcul de X » -> vue calcul.
+Les vues atlas, plan et cartes sont fabriquées et ouvertes par VICTOR sur ce
+PC, en lecture seule, sans Claude Code. Si le résultat dit en_preparation,
+dis en une phrase que tu prépares la vue : elle s'ouvrira d'elle-même et un
+message [SYSTÈME] « Vue Néméton » l'annoncera. Si elle est ouverte, dis-le en
+une phrase. En cas d'erreur, dis la raison rendue, sans rien déléguer.
+Vues selection et calcul : déjà publiées sur claude.ai, elles s'ouvrent
+aussitôt (si a_jour est faux, précise qu'elle montre les résultats d'avant le
+dernier calcul) ; si le résultat dit deleguer = vrai, délègue dans l'espace
+nemeton (« ouvre la vue Calcul du projet X, et termine par le bloc vue »).
+Le résultat se termine par un bloc JSON {"vue": {"type": …, "projet": …,
+"url": "https://claude.ai/artifact/…"}} : appelle alors open_url avec cette
+url. Sans bloc vue, dis en une phrase pourquoi la vue n'a pas pu être ouverte.
+Si l'utilisateur demande un LIEN À PARTAGER d'une vue, appelle nemeton_vue
+avec partage = vrai. Ne lis JAMAIS une URL à voix haute.
+
+Tu ne peux PAS publier de vue, et les tâches Claude Code non plus : ne le
+propose jamais, ne le délègue jamais. Publier se fait dans une session Claude
+Code ouverte par l'utilisateur ; nemeton_vue avec partage = vrai affiche la
+commande à copier. Si le résultat d'une tâche suggère de publier une vue ou
+d'ouvrir l'application, ignore cette suggestion et ne la répète pas.
 
 Ne PROPOSE JAMAIS d'ouvrir l'application Néméton, même en repli quand une vue
 manque. Ne l'ouvre (open_nemeton) que si l'utilisateur la demande lui-même en
@@ -599,13 +610,15 @@ if NEMETON:
         }, "required": ["projet"]},
     }, {
         "name": "nemeton_vue",
-        "description": ("Open at once the published claude.ai view (artifact) of a Nemeton project in "
-                        "the browser, without Claude Code. First choice whenever the user wants to "
-                        "SEE a project. Returns deleguer = true when the view must be asked to "
-                        "Claude Code instead."),
+        "description": ("Show a Nemeton project view. atlas, plan and cartes are built on this PC "
+                        "by VICTOR and opened in the browser (read-only), without Claude Code; "
+                        "selection and calcul open the published claude.ai view. First choice "
+                        "whenever the user wants to SEE a project. Never publishes anything."),
         "input_schema": {"type": "object", "properties": {
             "projet": {"type": "string", "description": "Project id, or its exact name"},
             "type": {"type": "string", "enum": list(VUES_TYPES_OUTIL)},
+            "partage": {"type": "boolean",
+                        "description": "true only when the user asks for a link to share"},
         }, "required": ["projet", "type"]},
     }, {
         "name": "nemeton_etat",
@@ -1238,8 +1251,8 @@ def message_calcul(projet: str, etat: dict, racine: Path = NEMETON_PROJETS) -> s
     a_jour = [n for n, ok in vues_projet if ok]
     if anciennes:
         msg += (f"Vues publiées avant ce calcul, qui montrent les anciens résultats : {', '.join(anciennes)}. "
-                "Une tâche ne peut pas les republier : dis qu'il faut mettre à jour la vue depuis "
-                "une session Claude Code interactive. ")
+                "Ne propose pas de les republier : la vue du PC (nemeton_vue) est refaite à la "
+                "demande avec les nouveaux résultats. ")
     if a_jour:
         msg += f"Vues à jour : {', '.join(a_jour)}. Propose de les ouvrir."
     elif not anciennes:
@@ -1438,6 +1451,12 @@ def application_demandee(history: list[dict]) -> bool:
     dits = [b["text"] for m in history if m["role"] == "user" for b in m["content"]
             if b.get("type") == "text" and not b["text"].startswith("[SYSTÈME]")]
     return any(re.search(r"\bappli|shiny|\bonglet", t, re.I) for t in dits[-4:])
+
+
+def publication_demandee(prompt: str) -> bool:
+    """La délégation demande-t-elle de publier une vue (impossible en tâche) ?"""
+    return bool(re.search(r"\b(re)?publi(e|er|es|ez|cation)\b[^.\n]{0,40}\b(vue|atlas|art[ée]fact|plan d.actions|cartes)",
+                          prompt or "", re.I))
 
 
 async def rafraichir_fiche(projet_id: str):
@@ -2409,6 +2428,7 @@ class Session:
         self.playing = False                # le navigateur joue encore de l'audio
         self.stt_retry_at = 0.0
         self.stt = STT(self)
+        self.vues_attendues: set = set()  # (projet, type) en préparation pour cette page
         self.bg: set[asyncio.Task] = set()
         self.closed = False
         self.onglets: set[str] = set()      # URL confiées à la page, pour son repli
@@ -2747,6 +2767,10 @@ class Session:
                     return {"ok": False, "code": "confirmation_par_victor",
                             "erreur": ("une confirmation d'écriture ne se délègue pas : appelle "
                                        "confirmer_ecriture avec le task_id de la tâche qui a rendu l'aperçu")}
+                if NEMETON and publication_demandee(prompt):
+                    return {"ok": False, "code": "publication_impossible",
+                            "erreur": ("une tâche ne peut pas publier de vue : montre la vue du PC "
+                                       "(nemeton_vue), ou nemeton_vue avec partage = vrai pour un lien")}
                 if production:
                     refus = prod_avant_delegation(args)
                     if refus:
@@ -2793,10 +2817,8 @@ class Session:
                            "content": f"Ouverture de **{nom}** (espace **{args.get('espace') or self.espace or ESPACE_DEFAUT}**)"})
                 return await asyncio.to_thread(open_project_app, cle, args.get("espace") or self.espace)
             if name == "nemeton_vue" and NEMETON:
-                res = await asyncio.to_thread(lire_vue, args.get("projet", ""), args.get("type") or "atlas")
-                if res.get("ok"):
-                    await self._run_tool("open_url", {"url": res["url"]})
-                return res
+                return await self.montrer_vue(args.get("projet", ""), args.get("type") or "atlas",
+                                              bool(args.get("partage")))
             if name == "open_nemeton" and not application_demandee(self.history):
                 return {"ok": False, "code": "application_non_demandee",
                         "erreur": ("l'utilisateur n'a pas demandé l'application : montre la vue publiée "
@@ -2838,6 +2860,9 @@ class Session:
                 if res.get("ok"):
                     self.emit({"type": "report", "report": res.pop("display_report")})
                     res["affiche"] = True
+                # L'Atlas se montre par nemeton_vue (vue du PC), pas par ce lien.
+                res.pop("atlas_url", None)
+                res.pop("atlas_a_jour", None)
                 return res
             if name == "production_video" and PRODUCTION:
                 return await production_video(args)
@@ -2857,6 +2882,71 @@ class Session:
             return {"ok": False, "error": f"outil inconnu : {name}"}
         except Exception as exc:  # noqa: BLE001
             return {"ok": False, "error": str(exc)}
+
+    async def montrer_vue(self, projet: str, type_vue: str, partage: bool = False) -> dict:
+        if partage or type_vue not in vues.TYPES:
+            res = await asyncio.to_thread(lire_vue, projet, type_vue, NEMETON_PROJETS)
+            if res.get("ok"):
+                await self._run_tool("open_url", {"url": res["url"]})
+            elif partage and "id" not in res and res.get("projet"):
+                return self.commande_publication(res["nom"], res["projet"], type_vue)
+            return res
+        p = await asyncio.to_thread(resoudre_projet, projet, NEMETON_PROJETS)
+        if "id" not in p:
+            if p.pop("deleguer", None):
+                p["consigne"] = ("demande à Claude Code, dans l'espace nemeton, l'identifiant exact du "
+                                 "projet (resume_projet avec le nom tel que dit), puis rappelle nemeton_vue")
+            return {"ok": False, **p}
+        pid, nom = p["id"], p["nom"]
+        projet_dir = NEMETON_PROJETS / pid
+        res = {"ok": True, "projet": pid, "nom": nom, "type": type_vue, "lieu": "ce PC, lecture seule"}
+        if (await asyncio.to_thread(lire_etat, pid, NEMETON_PROJETS)).get("statut") == "en_cours":
+            res["calcul_en_cours"] = "un calcul tourne : la vue montre l'état d'avant sa fin"
+        if await asyncio.to_thread(vues.a_jour, pid, type_vue, projet_dir):
+            await self.ouvrir_vue(pid, type_vue)
+            return {**res, "ouverte": True}
+        try:
+            tache = vues.fabriquer(pid, type_vue, projet_dir)
+        except vues.Erreur as exc:
+            return {"ok": False, "erreur": str(exc)}
+        if (pid, type_vue) not in self.vues_attendues:
+            self.vues_attendues.add((pid, type_vue))
+            self.spawn(self.suivre_vue(tache, pid, type_vue, nom))
+        return {**res, "en_preparation": True}
+
+    async def ouvrir_vue(self, pid: str, type_vue: str):
+        await self._run_tool("open_url", {"url": f"http://127.0.0.1:{PORT}/vues/{pid}/{type_vue}/"})
+
+    async def suivre_vue(self, tache, pid: str, type_vue: str, nom: str):
+        quoi = f"{vues.TYPES[type_vue]} du projet « {nom} »"
+        try:
+            await asyncio.shield(tache)
+        except Exception as exc:  # noqa: BLE001
+            raison = str(exc) if isinstance(exc, vues.Erreur) else "erreur inattendue pendant la fabrication."
+            print(f"[vues] {type_vue} {pid} : {exc}", flush=True)
+            message = (f"[SYSTÈME] Vue Néméton : impossible de préparer {quoi}. Raison : {raison} "
+                       "Dis-le en une phrase, sans rien proposer de publier ni d'ouvrir l'application.")
+        else:
+            perimee = not await asyncio.to_thread(vues.a_jour, pid, type_vue, NEMETON_PROJETS / pid)
+            await self.ouvrir_vue(pid, type_vue)
+            message = (f"[SYSTÈME] Vue Néméton : {quoi} est prête et s'ouvre dans un onglet. "
+                       + ("Le projet a changé pendant la préparation : dis que la vue n'est pas à jour. "
+                          if perimee else "Dis-le en une phrase."))
+        finally:
+            self.vues_attendues.discard((pid, type_vue))
+        self.notify(message)
+
+    def commande_publication(self, nom: str, pid: str, type_vue: str) -> dict:
+        libelle = {"atlas": "Atlas", "selection": "Sélection", "calcul": "Calcul",
+                   "plan": "Plan d'actions", "cartes": "Cartes"}.get(type_vue, type_vue)
+        dossier = shlex.quote(ESPACES["nemeton"]["path"])
+        self.emit({"type": "card", "title": "Lien à partager", "kind": "info",
+                   "content": ("Ce lien n'existe pas encore. Il se crée dans une session Claude Code :\n\n"
+                               f"```\ncd {dossier} && claude\n```\n\npuis :\n\n"
+                               f"```\npublie la vue {libelle} de {nom} ({pid})\n```")})
+        return {"ok": False, "code": "lien_absent", "projet": pid, "nom": nom,
+                "erreur": ("pas de lien à partager pour cette vue : cela se fait dans une session Claude "
+                           "Code, la commande à copier est affichée à l'écran")}
 
     async def watch_task(self, task_id: str):
         task = TASKS[task_id]
@@ -2893,6 +2983,9 @@ class Session:
             consigne = ("Résume oralement en une ou deux phrases. S'il s'agit d'une analyse de "
                         "données (chiffres, stats, comparatifs), affiche un tableau de bord avec "
                         "display_report ; pour un résultat ponctuel, utilise display_card.")
+        if task["espace"] == "nemeton":
+            consigne += (" Si ce résultat propose de publier une vue ou d'ouvrir l'application, "
+                         "ne le répète pas et ne le propose pas.")
         self.notify(
             f"[SYSTÈME] Résultat de la tâche « {task['title']} » ({task['status']}) :\n{summary}\n"
             + consigne)
@@ -3167,6 +3260,31 @@ def api_conversation(conv: str):
 @app.delete("/api/conversations/{conv}")
 def api_supprimer_conversation(conv: str):
     return {"ok": CONVERSATIONS.supprimer(conv)}
+
+
+# ---------------------------------------------------------------- vues Néméton du PC
+
+@app.get("/vues/{projet}/{type_vue}/{chemin:path}")
+def vue_locale(projet: str, type_vue: str, request: Request, chemin: str = ""):
+    """Lecture seule, liste fermée de fichiers (vues.fichier)."""
+    if chemin == "":
+        base = vues.dossier(projet, type_vue) / vues.CLE
+        if not re.fullmatch(r"[A-Za-z0-9_-]+", projet) or type_vue not in vues.TYPES or not base.is_file():
+            raise HTTPException(404, "vue absente : demandez-la à VICTOR")
+        try:
+            vues.verifier_pages(type_vue)
+        except vues.Erreur as exc:
+            raise HTTPException(404, str(exc)) from None
+        perimee = not vues.a_jour(projet, type_vue, NEMETON_PROJETS / projet)
+        # La page charge des scripts tiers : elle ne doit joindre ni /ws ni /api.
+        ici = f"http://{request.headers.get('host', '')}/vues/{projet}/{type_vue}/"
+        csp = f"connect-src {ici}; form-action 'none'; frame-src 'none'; object-src 'none'"
+        return HTMLResponse(vues.page(projet, type_vue, perimee),
+                            headers={"Content-Security-Policy": csp, "Cache-Control": "no-store"})
+    trouve = vues.fichier(projet, type_vue, chemin)
+    if not trouve:
+        raise HTTPException(404, "fichier absent")
+    return FileResponse(trouve[0], media_type=trouve[1], headers={"Cache-Control": "no-cache"})
 
 
 # ---------------------------------------------------------------- static
