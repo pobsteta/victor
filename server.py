@@ -221,6 +221,7 @@ déduis-le du sujet de la demande. Dans le doute, demande-le en une phrase
 courte avant de déléguer. Sans précision possible, l'espace par défaut est
 « {ESPACE_DEFAUT} »."""
 
+VUES_TYPES_OUTIL = ("atlas", "selection", "calcul", "plan", "cartes")
 NEMETON = "nemeton" in ESPACES
 NEMETON_URL = "http://127.0.0.1:3838"
 # Production de la vidéo tutoriel (specs/BRIEF-pilotage-video-victor-aigora.md) :
@@ -278,7 +279,8 @@ les résultats d'avant le dernier calcul). Sans atlas_url, propose plutôt de
 publier l'Atlas (délégation dans l'espace nemeton, voir plus bas). N'ouvre
 jamais l'Atlas sans son accord.
 
-Pour MONTRER un projet Néméton, préfère les vues publiées sur claude.ai :
+Pour MONTRER un projet Néméton, ouvre TOUJOURS une vue publiée sur claude.ai
+(artéfact), jamais l'application :
 - « ouvre / montre l'Atlas, la carte, les résultats, la synthèse de X » ->
   vue atlas ;
 - « la sélection de parcelles de <commune> » -> vue selection ;
@@ -286,18 +288,22 @@ Pour MONTRER un projet Néméton, préfère les vues publiées sur claude.ai :
 - « les cartes, la santé des forêts, le dépérissement (FORDEAD, FAST,
   RECONFORT), l'accessibilité ou le climat de la régénération de X » -> vue
   cartes.
-Délègue dans l'espace nemeton (« ouvre la vue Atlas du projet X, et termine
-par le bloc vue »). Le résultat se termine par un bloc JSON
+Appelle d'abord nemeton_vue avec le projet et le type : si la vue est déjà
+publiée, elle s'ouvre aussitôt, sans phrase d'attente (si a_jour est faux,
+précise qu'elle montre les résultats d'avant le dernier calcul). S'il répond
+deleguer = vrai, délègue dans l'espace nemeton (« ouvre la vue Atlas du projet
+X, et termine par le bloc vue »). Le résultat se termine par un bloc JSON
 {"vue": {"type": …, "projet": …, "url": "https://claude.ai/artifact/…"}} :
 appelle alors open_url avec cette url, puis dis simplement « l'Atlas de X
 s'ouvre dans le navigateur ». Ne lis JAMAIS une URL à voix haute. Sans bloc
-vue, dis en une phrase que la vue n'a pas pu être publiée et propose d'ouvrir
-l'application à la place.
+vue, dis en une phrase que la vue n'a pas pu être ouverte et pourquoi, d'après
+le résultat de la tâche ; si elle n'a jamais été publiée, propose de la publier
+depuis une session Claude Code interactive.
 
-N'ouvre l'application Néméton (open_nemeton) que si l'utilisateur dit
-« l'application », « l'appli » ou « nemetonshiny », ou nomme un onglet que
-seule l'application possède (terrain, monitoring, regeneration, ou une
-famille_* à modifier). Délègue alors d'abord dans l'espace nemeton (« donne
+Ne PROPOSE JAMAIS d'ouvrir l'application Néméton, même en repli quand une vue
+manque. Ne l'ouvre (open_nemeton) que si l'utilisateur la demande lui-même en
+disant « l'application », « l'appli », « nemetonshiny » ou « l'onglet ».
+Délègue alors d'abord dans l'espace nemeton (« donne
 l'URL url_app du projet Dabo, onglet synthesis »), puis appelle open_nemeton
 avec l'URL reçue. Onglets : synthesis, selection, action_plan, terrain,
 monitoring, regeneration, famille_* (ex. famille_risque). Sans projet précis,
@@ -591,6 +597,16 @@ if NEMETON:
             "projet": {"type": "string", "description": ("Project id, or its exact name; any other "
                                                          "name returns deleguer = true")},
         }, "required": ["projet"]},
+    }, {
+        "name": "nemeton_vue",
+        "description": ("Open at once the published claude.ai view (artifact) of a Nemeton project in "
+                        "the browser, without Claude Code. First choice whenever the user wants to "
+                        "SEE a project. Returns deleguer = true when the view must be asked to "
+                        "Claude Code instead."),
+        "input_schema": {"type": "object", "properties": {
+            "projet": {"type": "string", "description": "Project id, or its exact name"},
+            "type": {"type": "string", "enum": list(VUES_TYPES_OUTIL)},
+        }, "required": ["projet", "type"]},
     }, {
         "name": "nemeton_etat",
         "description": ("Instant state of a Nemeton project's computation (status, indicators done, "
@@ -1053,7 +1069,8 @@ VUE_TYPES = {"atlas": "l'Atlas", "selection": "la Sélection", "calcul": "le Cal
 def vue_url_ok(url: str) -> bool:
     """URL d'une vue artéfact Néméton publiée sur claude.ai."""
     parts = urlsplit(url)
-    return parts.scheme == "https" and parts.netloc == "claude.ai" and parts.path.startswith("/artifact/")
+    return (parts.scheme == "https" and parts.netloc == "claude.ai"
+            and re.fullmatch(r"(/code)?/artifact/[\w-]+", parts.path) is not None)
 
 
 def extraire_vue(texte: str) -> dict | None:
@@ -1221,12 +1238,12 @@ def message_calcul(projet: str, etat: dict, racine: Path = NEMETON_PROJETS) -> s
     a_jour = [n for n, ok in vues_projet if ok]
     if anciennes:
         msg += (f"Vues publiées avant ce calcul, qui montrent les anciens résultats : {', '.join(anciennes)}. "
-                "Une tâche ne peut pas les republier : propose d'ouvrir l'application Néméton, "
-                "ou de mettre à jour la vue depuis une session Claude Code interactive. ")
+                "Une tâche ne peut pas les republier : dis qu'il faut mettre à jour la vue depuis "
+                "une session Claude Code interactive. ")
     if a_jour:
         msg += f"Vues à jour : {', '.join(a_jour)}. Propose de les ouvrir."
     elif not anciennes:
-        msg += "Propose d'ouvrir l'application Néméton pour voir les résultats."
+        msg += "Aucune vue publiée pour ce projet : propose d'afficher sa fiche (nemeton_fiche)."
     return msg
 
 
@@ -1353,7 +1370,7 @@ def vue_publiee(projet_id: str, type_vue: str = "atlas") -> dict | None:
     vues = _lire_json(Path(ESPACES["nemeton"]["path"]) / "data" / "vues.json")
     v = ((vues or {}).get(projet_id) or {}).get(type_vue) if isinstance(vues, dict) else None
     url = v.get("url") if isinstance(v, dict) else None
-    if not isinstance(url, str) or not re.fullmatch(r"https://claude\.ai/artifact/[\w-]+", url):
+    if not isinstance(url, str) or not vue_url_ok(url):
         return None
     return {"url": url, "maj": str(v.get("maj") or "")}
 
@@ -1398,6 +1415,29 @@ def lire_fiche(projet: str, racine: Path = NEMETON_PROJETS, fiches: Path = NEMET
         res["atlas_url"] = atlas["url"]
         res["atlas_a_jour"] = NEMETON_DISTANT or atlas["maj"] >= str(etat.get("fin_a") or "")
     return res
+
+
+def lire_vue(projet: str, type_vue: str, racine: Path = NEMETON_PROJETS) -> dict:
+    """Vue déjà publiée d'un projet, lue dans le registre sans Claude Code."""
+    p = resoudre_projet(projet, racine)
+    if p.get("deleguer"):            # nom approché, ou commune pour une sélection
+        p["consigne"] = "délègue dans l'espace nemeton l'ouverture de cette vue, avec le nom tel que dit"
+    if "id" not in p:
+        return {"ok": False, **p}
+    vue = vue_publiee(p["id"], type_vue)
+    if not vue:
+        return {"ok": False, "code": "vue_absente", "deleguer": True, "projet": p["id"], "nom": p["nom"]}
+    fin = str(lire_etat(p["id"], racine).get("fin_a") or "")
+    return {"ok": True, "projet": p["id"], "nom": p["nom"], "type": type_vue, "url": vue["url"],
+            "a_jour": vue["maj"] >= fin or (NEMETON_DISTANT and type_vue in VUES_RAFRAICHIES)}
+
+
+def application_demandee(history: list[dict]) -> bool:
+    """L'utilisateur a-t-il nommé l'application (ou un de ses onglets) dans ses
+    dernières phrases ? Le modèle ne peut pas l'ouvrir de sa propre initiative."""
+    dits = [b["text"] for m in history if m["role"] == "user" for b in m["content"]
+            if b.get("type") == "text" and not b["text"].startswith("[SYSTÈME]")]
+    return any(re.search(r"\bappli|shiny|\bonglet", t, re.I) for t in dits[-4:])
 
 
 async def rafraichir_fiche(projet_id: str):
@@ -2752,6 +2792,15 @@ class Session:
                 self.emit({"type": "card", "title": "Lancement", "kind": "info",
                            "content": f"Ouverture de **{nom}** (espace **{args.get('espace') or self.espace or ESPACE_DEFAUT}**)"})
                 return await asyncio.to_thread(open_project_app, cle, args.get("espace") or self.espace)
+            if name == "nemeton_vue" and NEMETON:
+                res = await asyncio.to_thread(lire_vue, args.get("projet", ""), args.get("type") or "atlas")
+                if res.get("ok"):
+                    await self._run_tool("open_url", {"url": res["url"]})
+                return res
+            if name == "open_nemeton" and not application_demandee(self.history):
+                return {"ok": False, "code": "application_non_demandee",
+                        "erreur": ("l'utilisateur n'a pas demandé l'application : montre la vue publiée "
+                                   "(nemeton_vue), et ne propose pas l'application")}
             if name == "open_nemeton":
                 self.emit({"type": "card", "title": "Lancement", "kind": "info",
                            "content": f"Ouverture de **Néméton** ({args.get('url') or NEMETON_URL})"})

@@ -278,9 +278,11 @@ VICTOR sait piloter les diagnostics forestiers :
   choisir à ta place ;
 - « Ouvre l'Atlas de Couchey » → la **vue artéfact** publiée sur claude.ai
   s'ouvre dans le navigateur (de même pour la sélection de parcelles d'une
-  commune, le calcul et le plan d'actions). La vue doit avoir été publiée une
-  fois depuis une session interactive ; sinon VICTOR le dit et propose
-  l'application ;
+  commune, le calcul, le plan d'actions et les cartes). Si la vue figure au
+  registre `data/vues.json` de l'espace `nemeton`, VICTOR l'ouvre lui-même,
+  aussitôt ; sinon il la demande à Claude Code. Elle doit avoir été publiée une
+  fois depuis une session interactive ; à défaut VICTOR dit pourquoi il ne peut
+  pas l'ouvrir. Il ne propose jamais l'application à la place ;
 - « Lance le calcul de Couchey » → le calcul part en tâche de fond (il peut
   durer plus d'une heure et survit à la tâche Claude Code) ;
 - « Où en est le calcul ? » → progression. Sans rien demander, VICTOR
@@ -307,8 +309,8 @@ VICTOR sait piloter les diagnostics forestiers :
   pose pas de `NEMETON_MCP_JETONS_DIR` propre à VICTOR : ses tâches doivent
   voir le même dossier de jetons que l'espace `nemeton` ;
 - « Ouvre l'application Néméton sur Couchey » → l'application s'ouvre sur
-  l'onglet voulu (seulement si tu dis « l'application », « l'appli », ou
-  nommes un onglet propre à l'app : terrain, monitoring, régénération…).
+  l'onglet voulu, seulement si tu dis « l'application », « l'appli »,
+  « nemetonshiny » ou « l'onglet » : le serveur refuse de l'ouvrir sinon.
 
 L'outil `open_nemeton` n'ouvre **que** `http://127.0.0.1:3838/…` (toute autre
 adresse est refusée : elle viendrait d'une tâche qui a pu lire une page web).

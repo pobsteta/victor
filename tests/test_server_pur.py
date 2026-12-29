@@ -237,11 +237,11 @@ def test_message_calcul_onf_avec_resultat(tmp_path):
     assert "périmés" in m
 
 
-def test_message_calcul_termine_sans_vue_propose_d_ouvrir_l_application(tmp_path):
+def test_message_calcul_termine_sans_vue_ne_propose_pas_l_application(tmp_path):
     projet_factice(tmp_path, "p1", "Couchey")
     m = s.message_calcul("p1", {"statut": "termine"}, tmp_path)
     assert "est terminé" in m
-    assert m.endswith("Propose d'ouvrir l'application Néméton pour voir les résultats.")
+    assert "application" not in m and "nemeton_fiche" in m
 
 
 def test_message_calcul_nom_nettoye(tmp_path):
