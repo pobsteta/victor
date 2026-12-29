@@ -276,13 +276,25 @@ VICTOR sait piloter les diagnostics forestiers :
   mal dicté (« Couchey », « Dabot ») part au serveur MCP de Néméton, qui sait
   le rapprocher et répond « projet ambigu » avec les candidats plutôt que de
   choisir à ta place ;
-- « Ouvre l'Atlas de Couchey » → la **vue artéfact** publiée sur claude.ai
-  s'ouvre dans le navigateur (de même pour la sélection de parcelles d'une
-  commune, le calcul, le plan d'actions et les cartes). Si la vue figure au
-  registre `data/vues.json` de l'espace `nemeton`, VICTOR l'ouvre lui-même,
-  aussitôt ; sinon il la demande à Claude Code. Elle doit avoir été publiée une
-  fois depuis une session interactive ; à défaut VICTOR dit pourquoi il ne peut
-  pas l'ouvrir. Il ne propose jamais l'application à la place ;
+- « Montre-moi l'Atlas de Couchey » (ou le plan d'actions, ou les cartes) →
+  VICTOR **fabrique la vue sur ce PC** avec `Rscript` et `nemetonmcp`, puis
+  l'ouvre dans un onglet (`http://127.0.0.1:8788/vues/<projet>/<type>/`), en
+  **lecture seule**, sans Claude Code ni publication. La première fois, il dit
+  qu'il prépare la vue (de 20 secondes à plus de 3 minutes ; il redit vers
+  60 s que ça continue). Elle est gardée dans
+  `~/.cache/victor/vues` et rouverte aussitôt tant que ni le calcul, ni le
+  plan, ni les unités de gestion (ni les rasters, pour les cartes) n'ont
+  changé ; sinon elle est refaite. Les pages viennent du dépôt nemetonmcp
+  (`VICTOR_VUES_NEMETON`) ; elles chargent Leaflet et les polices depuis
+  Internet. Les fonctions qui demandent le connecteur Néméton ou Claude
+  (modifier le plan, détail d'un indicateur, « Demander à Claude ») ne sont pas
+  disponibles dans cette vue ;
+- « Donne-moi le lien de l'Atlas à partager » → la **vue publiée** sur
+  claude.ai (registre `data/vues.json` de l'espace `nemeton`). Si elle n'existe
+  pas, VICTOR affiche la commande à copier : la publication se fait dans une
+  session Claude Code. La sélection de parcelles et le calcul restent des vues
+  publiées (demandées à Claude Code si le registre ne les connaît pas). VICTOR
+  ne propose jamais de publier lui-même, ni d'ouvrir l'application ;
 - « Lance le calcul de Couchey » → le calcul part en tâche de fond (il peut
   durer plus d'une heure et survit à la tâche Claude Code) ;
 - « Où en est le calcul ? » → progression. Sans rien demander, VICTOR
@@ -293,7 +305,7 @@ VICTOR sait piloter les diagnostics forestiers :
   aussi en tâche de fond (même fichier, champ `type`) : VICTOR annonce « le
   rapport est prêt » ou le bilan du croisement (unités, parcelles écartées,
   indicateurs à recalculer). Une vue publiée avant le calcul est signalée
-  comme ancienne : une tâche ne peut pas la republier. Exception : avec
+  comme ancienne (la vue du PC, elle, est refaite à la demande). Exception : avec
   `VICTOR_NEMETON_DISTANT=1`, l'Atlas est annoncé à jour, car il se redessine
   à l'ouverture en interrogeant le connecteur distant claude.ai « nemeton »
   (`vue_atlas`). À n'activer qu'une fois ce connecteur servi durablement et
@@ -412,6 +424,9 @@ du storyboard, celles que lit le script FFmpeg.
 | `VICTOR_PERMISSION_MODE` | `bypassPermissions` | Autorisations des sessions Claude Code (voir Sécurité) |
 | `NEMETON_PROJETS` | `~/.local/share/nemeton/projects` | Dossier des projets Néméton, surveillé pour annoncer la fin des calculs |
 | `NEMETON_MCP_VUES_DIR` | `~/.cache/R/nemetonmcp/vues` | Dossier des fichiers écrits par nemetonmcp, où la voie rapide lit `projets/<id>/fiche.json` (même variable que nemetonmcp) |
+| `VICTOR_VUES_NEMETON` | `~/dev/nemetonmcp/clients/claude/vues` | Pages des vues Néméton fabriquées sur le PC |
+| `VICTOR_VUES_CACHE` | `~/.cache/victor/vues` | Dossier des vues fabriquées |
+| `VICTOR_ENV_FILE` | `.env` du dépôt | Autre fichier de réglages ; vide : aucun (à poser dans le shell) |
 | `VICTOR_NEMETON_DISTANT` | *(vide)* | `1` quand le connecteur distant claude.ai « nemeton » répond : l'Atlas est alors annoncé à jour après un calcul |
 | `VICTOR_JOURNAL_DICTEES` | *(vide : désactivé)* | Fichier `.jsonl` du journal des dictées |
 | `VICTOR_JOURNAL_DICTEES_MAX_MO` | `5` | Taille max du journal des dictées avant rotation |
