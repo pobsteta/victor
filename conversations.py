@@ -45,6 +45,8 @@ def noter(vue: list, evt: dict):
             vue.append({"type": "assistant_break"})
     elif genre == "task_started":
         vue.append({"type": genre, "task": resume_tache(evt["task"])})
+    elif genre == "user_final" and evt.get("suite") and vue and vue[-1].get("type") == genre:
+        vue[-1] = {"type": genre, "text": evt["text"]}   # la phrase reprise après une pause
     elif genre in ("user_final", "card", "report"):
         vue.append(evt)
     if len(vue) > MAX_VUE:
@@ -96,7 +98,8 @@ class Conversations:
     def garder(self, id_, espace, fil: list, vue: list):
         if not id_valide(id_) or not vue:
             return
-        nom = next((titre(e["text"]) for e in vue if e.get("type") == "user_final"), "")
+        premiere = next((e["text"] for e in vue if e.get("type") == "user_final"), "")
+        nom = titre(premiere) if premiere else ""
         with self.verrou:
             if id_ in self.supprimees:
                 return
@@ -105,7 +108,10 @@ class Conversations:
                 return                        # rien de neuf : l'ordre de la liste ne bouge pas
             c = {"id": id_, "titre": (ancien or {}).get("titre") or nom or "Sans titre", "espace": espace,
                  "maj": time.time(), "fil": fil, "vue": vue}
-            if (ancien or {}).get("titre") == "Sans titre" and nom:
+            # Première phrase reprise après une pause : le titre la suit.
+            jadis = next((e["text"] for e in (ancien or {}).get("vue", []) if e.get("type") == "user_final"), "")
+            reprise = jadis and premiere.startswith(jadis + " ") and c["titre"] == titre(jadis)
+            if nom and (reprise or (ancien or {}).get("titre") == "Sans titre"):
                 c["titre"] = nom
             try:
                 self._ecrire(id_, json.dumps(c, ensure_ascii=False))

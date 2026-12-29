@@ -10,6 +10,7 @@ import os
 import re
 import shutil
 import signal
+import subprocess
 import tempfile
 from pathlib import Path
 
@@ -73,6 +74,35 @@ def _amorcer_cartes(projet: str):
         f.write_text('{"couches": []}', encoding="utf-8")
 
 
+_DESCRIPTION: Path | None = None
+
+
+def _description() -> Path | None:
+    """Le DESCRIPTION de nemetonmcp : son chemin est demandé à R une seule fois."""
+    global _DESCRIPTION
+    rscript = shutil.which("Rscript")
+    if _DESCRIPTION is None and rscript:
+        try:
+            chemin = subprocess.run(
+                [rscript, "-e", 'cat(system.file("DESCRIPTION", package = "nemetonmcp"))'],
+                capture_output=True, text=True, timeout=30).stdout.strip()
+        except (OSError, subprocess.SubprocessError):
+            return None
+        _DESCRIPTION = Path(chemin) if chemin.endswith("DESCRIPTION") else None
+    return _DESCRIPTION
+
+
+def version_nemetonmcp() -> str:
+    """Lue à chaque fois (une mise à jour la change sans redémarrer victor)."""
+    try:
+        d = _description()
+        texte = d.read_text(encoding="utf-8") if d else ""
+    except OSError:
+        return ""
+    m = re.search(r"^Version:\s*(\S+)", texte, re.M)
+    return m.group(1) if m else ""
+
+
 def cle_sources(projet_dir: Path, type_vue: str) -> list:
     """Dates des fichiers dont dépend la vue : calcul, plan, unités de gestion ;
     pour les cartes, aussi tous les rasters calculés (cache du projet)."""
@@ -92,7 +122,7 @@ def cle_sources(projet_dir: Path, type_vue: str) -> list:
                 except OSError:
                     pass
         cle += [max(dates, default=0), len(dates)]
-    return cle
+    return cle + [version_nemetonmcp()]
 
 
 def dossier(projet: str, type_vue: str) -> Path:

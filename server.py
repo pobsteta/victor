@@ -104,6 +104,7 @@ if GENRE not in ("f", "m"):
     GENRE = "f" if TITLE.strip().lower() in ("madame", "mademoiselle", "mme", "mlle") else "m"
 STT_DELAY = int(env_float("VICTOR_STT_DELAY", 10))          # 7..55 trames de 80 ms
 TURN_HORIZON = env_float("VICTOR_TURN_HORIZON", 1.0)        # 0.5, 1, 2 ou 3 s
+PAUSE_MEME_BULLE = 5.0      # s : au-delà, la phrase suivante est une autre demande
 TURN_THRESHOLD = env_float("VICTOR_TURN_THRESHOLD", 0.5)    # proba de silence
 BARGE_IN = os.environ.get("VICTOR_BARGE_IN", "1").lower() not in ("0", "false", "non", "off")
 MIC_THRESHOLD = env_float("VICTOR_MIC_THRESHOLD", 0.02)     # 0 = transcription permanente
@@ -2549,6 +2550,8 @@ class Session:
         c = CONVERSATIONS.lire(self.conv) or {}
         self.history: list[dict] = c.get("fil") or []
         self.vue: list[dict] = c.get("vue") or []             # ce que la page a affiché
+        self.dictee = None                  # (bulle, dernier morceau, heure de fin)
+        self.debut_dictee = 0.0
         if self.conv:
             self.emit({"type": "conversation", "id": self.conv, "reprise": bool(self.history)})
 
@@ -2575,8 +2578,12 @@ class Session:
     async def on_word(self, word: str):
         if not word:
             return
+        if not self.words:
+            self.debut_dictee = time.monotonic()
         self.words.append(word)
-        self.emit({"type": "user_partial", "text": join_words(self.words)})
+        text, avant = join_words(self.words), self.suite_de()
+        self.emit({"type": "user_partial", "text": f"{avant} {text}", "suite": True} if avant
+                  else {"type": "user_partial", "text": text})
         busy = (self.turn and not self.turn.done()) or self.playing
         if BARGE_IN and busy and len(self.words) >= 2:
             await self.interrupt()
@@ -2597,13 +2604,31 @@ class Session:
         finally:
             self.ending = False
         if text:
-            await self.user_said(text)
+            await self.user_said(text, dicte=True)
 
-    async def user_said(self, text: str):
+    def suite_de(self) -> str | None:
+        """La phrase dictée que la dictée en cours prolonge : reprise après une
+        courte pause, sans que rien n'ait été affiché ni lancé entre-temps."""
+        if not self.dictee:
+            return None
+        phrase, morceau, fin = self.dictee
+        dernier = self.vue[-1] if self.vue else {}
+        msg = self.history[-1] if self.history else {}
+        if (self.debut_dictee - fin > PAUSE_MEME_BULLE
+                or dernier.get("type") != "user_final" or dernier.get("text") != phrase
+                or msg.get("role") != "user"
+                or not any(b.get("text") == morceau for b in msg["content"])):
+            return None
+        return phrase
+
+    async def user_said(self, text: str, dicte: bool = False):
         await self.interrupt()
         if jd.actif():
             journaliser_dictee({"evt": "dit", "dit": text})
-        self.emit({"type": "user_final", "text": text})
+        avant = self.suite_de() if dicte else None
+        phrase = f"{avant} {text}" if avant else text
+        self.emit({"type": "user_final", "text": phrase, **({"suite": True} if avant else {})})
+        self.dictee = (phrase, text, time.monotonic()) if dicte else None
         self._add_user([*self.note_projet(), {"type": "text", "text": text}])
         self.garder_fil()
         self.start_turn()

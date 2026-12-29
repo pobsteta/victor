@@ -59,6 +59,11 @@
   .conv[aria-current=true] { background: var(--hover); color: var(--ink); font-weight: 500; }
   .foot { margin-top: auto; padding-top: 16px; }
   .ib { width: 44px; height: 44px; display: grid; place-items: center; flex: none; font-weight: 600; }
+  #micro { min-width: 44px; height: 44px; display: flex; align-items: center; justify-content: center; gap: 6px; flex: none; padding: 0 10px; font-weight: 600; }
+  #micro:hover { background: var(--hover); }
+  #micro:disabled { opacity: .4; cursor: default; }
+  #micro[aria-pressed="false"] .barre, #micro[aria-pressed="false"] span { display: none; }
+  #micro[aria-pressed="true"] { outline: 2px solid currentColor; outline-offset: -3px; }
 
   /* ------------------------------------------------ centre : la conversation */
   main { display: flex; flex-direction: column; height: 100%; overflow: hidden; }
@@ -201,6 +206,7 @@
     <header>
       <button type="button" class="ib" id="tL" aria-label="Afficher ou masquer les projets"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M9 4v16"/></svg></button>
       <h1 id="titre"></h1>
+      <button type="button" id="micro" aria-pressed="false" aria-label="Micro coupé" title="Couper ou rendre le micro (touche M)" disabled><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/><path class="barre" d="M4 4l16 16"/></svg><span>Micro coupé</span></button>
       <button type="button" class="ib" id="jeter" aria-label="Supprimer cette conversation" title="Supprimer cette conversation"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M6.5 7l1 13h9l1-13M10 11v5M14 11v5"/></svg></button>
       <button type="button" class="ib" id="tR" aria-label="Afficher ou masquer le panneau de droite"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M15 4v16"/></svg></button>
     </header>
@@ -459,6 +465,21 @@ requestAnimationFrame(draw);
 const RATE = 24000, FRAME = 1920;            // 80 ms à 24 kHz, format attendu par Gradium
 let ws = null, ac = null, micStream = null, micSrc = null, workletNode = null, outGain = null;
 let playHead = 0, sources = [], idleTimer = null;
+let micCoupe = false;   // gardé tant que la page vit : le micro ne se rouvre jamais seul
+
+// Coupé à la source : la piste ne donne plus que du silence. Il continue de partir,
+// ce qui laisse le serveur clore une phrase commencée. Le son de sortie n'est pas touché.
+function majMicro() {
+  if (micStream) micStream.getAudioTracks().forEach(t => t.enabled = !micCoupe);
+  $("micro").setAttribute("aria-pressed", micCoupe);
+  $("micro").disabled = !micStream;
+  panneauDroit();
+}
+function basculerMicro() {
+  if (!micStream) return;
+  micCoupe = !micCoupe;
+  majMicro();
+}
 
 // Capture micro -> PCM 16 bits 24 kHz mono, par paquets de 80 ms.
 const WORKLET = `
@@ -514,6 +535,7 @@ async function start() {
     } catch (micErr) {
       if (micStream) micStream.getTracks().forEach(t => t.stop());
       micStream = micSrc = null;
+      majMicro();
       micro = `Le micro n'a pas pu être ouvert (${micErr.message}). Vous pouvez écrire à ${NOM} dans le champ de saisie.`;
     }
     await snapshotDevices().catch(() => {});   // référence pour repérer un casque branché ensuite
@@ -545,6 +567,7 @@ function stop() {
   if (ac) ac.close();
   micStream = micSrc = ac = workletNode = outGain = null;
   analyserIn = analyserOut = null;
+  majMicro();
   setEar(false);
   finirBulles(conv());
   rafraichir();
@@ -552,6 +575,12 @@ function stop() {
 }
 $("orbeAccueil").addEventListener("click", start);
 $("orbeSaisie").addEventListener("click", start);
+$("micro").addEventListener("click", basculerMicro);
+document.addEventListener("keydown", (e) => {
+  if (e.key.toLowerCase() !== "m" || e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (e.target.closest("input, textarea, select, [contenteditable]") || document.querySelector("dialog[open]")) return;
+  basculerMicro();
+});
 
 /* ---------------------------------------------------------- Néméton dans un onglet réutilisé */
 // Un onglet ouvert par cette page peut être renvoyé ailleurs par elle : changer
@@ -629,6 +658,7 @@ async function openMic(deviceId) {
   if (micStream) micStream.getTracks().forEach(t => t.stop());
   micStream = stream;
   micSrc = ac.createMediaStreamSource(stream);
+  majMicro();   // avant de brancher : un appareil changé reste coupé
   micSrc.connect(analyserIn); micSrc.connect(workletNode);
   stream.getAudioTracks()[0].onended = scheduleSwitch;   // appareil débranché
 }
@@ -865,16 +895,26 @@ function poser(el, c = conv()) {
 }
 function bulle(cls, texte) { const p = document.createElement("p"); p.className = cls; p.textContent = texte; return p; }
 function finirBulles(c) {
-  if (c.moi) c.moi.remove();   // phrase commencée, jamais finie : le serveur l'a oubliée aussi
+  if (c.moi && c.moi === c.dite) { c.moi.textContent = c.avant; c.moi.classList.remove("partiel"); }
+  else if (c.moi) c.moi.remove();   // phrase commencée, jamais finie : le serveur l'a oubliée aussi
   c.moi = c.lui = null;
 }
-function dire(texte, fini) {   // ce que dit l'utilisateur, mot à mot puis en entier
+const titreDe = (t) => t.length > 46 ? t.slice(0, 45).trimEnd() + "…" : t;
+function dire(texte, fini, suite) {   // ce que dit l'utilisateur, mot à mot puis en entier
   const c = conv();
+  if (suite && c.dite) {                // reprise après une pause : même bulle
+    if (c.moi !== c.dite) { if (c.moi) c.moi.remove(); c.moi = c.dite; c.avant = c.dite.textContent; }
+    if (fini && c.titre === titreDe(c.avant)) { c.titre = titreDe(texte); rafraichir(); }
+  } else if (c.moi && c.moi === c.dite) {   // victor a répondu entre-temps : bulle à part
+    c.moi.textContent = c.avant; c.moi.classList.remove("partiel");
+    texte = texte.startsWith(c.avant + " ") ? texte.slice(c.avant.length + 1) : texte;
+    c.moi = null;
+  }
   if (!c.moi) c.moi = poser(bulle("u partiel", ""));
   c.moi.textContent = texte; c.lui = null;
   if (fini) {
-    c.moi.classList.remove("partiel"); c.moi = null;
-    if (!c.titre) { c.titre = texte.length > 46 ? texte.slice(0, 45).trimEnd() + "…" : texte; rafraichir(); }
+    c.moi.classList.remove("partiel"); c.dite = c.moi; c.moi = null;
+    if (!c.titre) { c.titre = titreDe(texte); rafraichir(); }
     auBas(true);
   } else auBas();
 }
@@ -894,8 +934,8 @@ function handleEvent(ev) {
   switch (ev.type) {
     case "state": setMode(ev.state); break;
     case "ear": setEar(ev.open); break;
-    case "user_partial": dire(ev.text, false); break;
-    case "user_final": dire(ev.text, true); break;
+    case "user_partial": dire(ev.text, false, ev.suite); break;
+    case "user_final": dire(ev.text, true, ev.suite); break;
     case "assistant_text": repondre(ev.delta); break;
     case "assistant_break":
     case "assistant_done": conv().lui = null; break;
@@ -1097,7 +1137,7 @@ function panneauDroit() {
       + `<p class="small" style="padding:6px 4px 0">${nb(total)} jetons${max ? ` sur ${nb(max)}, soit ${nb(Math.round(total / max * 1000) / 10)} %` : ""}</p>`;
   }
   $("env").innerHTML = liste([["Dossier", p.dossier || "inconnu"], ["Branche", p.branche || "aucune"],
-    ["Cerveau", (ENV.modele || "inconnu").replace(/-\d{8}$/, "")], ["Voix", ENV.voix ? `${ENV.voix}, Gradium` : "inconnue"], ["Oreille", oreille ? "Active" : "En veille"]]);
+    ["Cerveau", (ENV.modele || "inconnu").replace(/-\d{8}$/, "")], ["Voix", ENV.voix ? `${ENV.voix}, Gradium` : "inconnue"], ["Oreille", micCoupe ? "Micro coupé" : oreille ? "Active" : "En veille"]]);
   const perm = { bypassPermissions: ["Tout autorisé", 1], acceptEdits: ["Fichiers seulement"], off: ["Comportement d'origine"] }[ENV.permissions] || [ENV.permissions || "inconnues"];
   const lignes = [["Permissions", ...perm]];
   if (ENV.ecritures_confirmees && p.nom === "nemeton") lignes.push(["Écritures", "Confirmation à la voix"]);
