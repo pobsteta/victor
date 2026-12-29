@@ -18,7 +18,8 @@ impeccable), et il sait vraiment faire des choses :
 - 🌐 **Ouvrir des sites** : « Ouvre mes emails » → Gmail s'ouvre dans ton navigateur
 - 📊 **Afficher des rapports** : cartes, indicateurs, graphiques interactifs et
   tableaux directement sur l'interface
-- ⌨️ **Écrire au lieu de parler** dans le champ sous l'orbe
+- ⌨️ **Écrire au lieu de parler** dans le champ de saisie
+- 🗂️ **Plusieurs conversations**, rangées par projet
 - ❌ **Annuler une tâche** à la voix ou d'un clic
 
 ### Comment c'est construit
@@ -170,6 +171,21 @@ Puis ouvre ton navigateur (Chrome ou Edge conseillés) sur **http://127.0.0.1:87
 2. **Autorise le micro** quand le navigateur le demande
 3. Parle !
 
+Une fois connectée, l'orbe rétrécit et se range dans le champ de saisie. La page
+se lit en trois colonnes :
+- **à gauche**, tes projets (les espaces de `VICTOR_ESPACES`), leurs
+  conversations et les **Réglages** (taille du texte, thème clair ou sombre,
+  plein écran, voix, réactivité...) ;
+- **au milieu**, la conversation, avec les tâches, fiches et rapports à leur place ;
+- **à droite**, les tâches, le contexte utilisé, l'environnement (dossier,
+  branche Git, modèle) et le harnais (permissions, serveurs MCP, outils).
+
+Tes conversations sont enregistrées sur ton PC, dans
+`~/.local/share/victor/conversations` : un fichier par conversation, avec tout ce
+que tu dis, les réponses et les résultats de tâches, en clair. La corbeille en
+haut de la page en supprime une. Pour ne rien écrire, mets
+`VICTOR_CONVERSATIONS=0` dans `.env`.
+
 ### Exemples de commandes vocales
 
 - « Bonjour Victor, présente-toi. »
@@ -238,7 +254,8 @@ VICTOR_ESPACES_DESC=business:mails kSuite, agenda, Odoo, prospection;dev:code R 
 
 Dis « côté dev, … » ou « dans l'aigora business, … » ; sinon VICTOR choisit
 l'espace d'après le sujet, et te le demande en cas de doute. Le nom de
-l'espace s'affiche sur chaque session, à droite de l'interface.
+l'espace s'affiche sur chaque tâche, à droite de l'interface. Le projet ouvert à
+gauche sert d'indice quand ta demande n'en évoque aucun.
 `VICTOR_WORKDIR` reste l'espace par défaut (nommé « defaut » s'il ne fait pas
 partie de la liste). Un espace dont le dossier n'existe pas est ignoré, avec
 un avertissement dans la console au démarrage.
@@ -432,7 +449,7 @@ avec `claude -p "test"` dans un terminal.
 **Le micro ne marche pas**
 → Vérifie que tu as bien cliqué "Autoriser" sur la demande du navigateur.
 Sinon : icône 🔒/⚙ à gauche de l'adresse → Micro → Autoriser, puis recharge.
-En attendant, tu peux écrire à VICTOR dans le champ sous l'orbe.
+En attendant, tu peux écrire à VICTOR dans le champ de saisie.
 
 **Les rapports/graphiques ne s'affichent pas**
 → Il faut une connexion internet (les composants graphiques se chargent en ligne).

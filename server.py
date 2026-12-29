@@ -71,6 +71,8 @@ import production as prod  # noqa: E402 - lit VICTOR_KIT_VIDEO, donc après load
 import confirmation as conf  # noqa: E402
 import journal_dictees as jd  # noqa: E402 - lit VICTOR_JOURNAL_DICTEES
 
+import conversations as cv  # noqa: E402 - lit VICTOR_CONVERSATIONS
+
 
 def env_float(name, default):
     try:
@@ -741,6 +743,8 @@ def _run_task(task_id: str, prompt: str, cwd: str):
     finally:
         PROCS.pop(task_id, None)
     task["ended"] = time.time()
+    if task.get("conv"):
+        CONVERSATIONS.finir_tache(task["conv"], TASKS)
 
 
 def start_task(title: str, prompt: str, espace: str | None = None, affiche: str | None = None) -> dict:
@@ -2347,13 +2351,17 @@ class TTS:
 
 # ---------------------------------------------------------------- session vocale
 
+# Conversations gardées d'une session à l'autre (fil envoyé à Claude et affichage).
+CONVERSATIONS = cv.Conversations(cv.dossier_configure())
+
+
 class Session:
-    def __init__(self, ws: WebSocket):
+    def __init__(self, ws: WebSocket, conv: str | None = None, espace: str | None = None):
         import anthropic
         self.ws = ws
         self.claude = anthropic.AsyncAnthropic(api_key=ANTHROPIC_API_KEY or None)
         self.out: asyncio.Queue = asyncio.Queue()
-        self.history: list[dict] = []
+        self.ouvrir_fil(conv, espace)
         self.inbox: list[str] = []          # résultats de tâches à injecter
         self.words: list[str] = []          # phrase utilisateur en cours
         self.ending = False
@@ -2367,6 +2375,10 @@ class Session:
 
     # -- sortie vers le navigateur (une seule tâche écrit dans le WebSocket)
     def emit(self, obj):
+        if self.conv:
+            if obj["type"] == "task_started":
+                obj["task"]["conv"] = self.conv
+            cv.noter(self.vue, obj)
         self.out.put_nowait(obj)
 
     async def play(self, pcm: bytes):
@@ -2416,6 +2428,7 @@ class Session:
             if self in SESSIONS:
                 SESSIONS.remove(self)
             await self.cancel_turn()
+            self.garder_fil()
             await self.stt.close()
             for t in list(self.bg):
                 t.cancel()
@@ -2437,6 +2450,8 @@ class Session:
                     self.emit({"type": "state", "state": "listening"})
         elif t == "interrupt":
             await self.interrupt()
+        elif t == "conversation" and cv.id_valide(m.get("id")):
+            await self.changer_conversation(m["id"], m.get("espace"))
         elif t == "nemeton_status" and NEMETON:
             self.nemeton_status(m)
         elif t == "open_fallback" and NEMETON and nemeton_url_ok(m.get("url") or ""):
@@ -2451,6 +2466,35 @@ class Session:
             res = cancel_task(m.get("id") or "latest")
             if res.get("cancelled"):
                 self.emit({"type": "task_update", "task": TASKS[res["cancelled"]]})
+
+    # -- conversations
+    def ouvrir_fil(self, conv, espace):
+        self.conv = cv.id_valide(conv)
+        self.espace = espace if espace in ESPACES else None   # projet ouvert dans la page
+        c = CONVERSATIONS.lire(self.conv) or {}
+        self.history: list[dict] = c.get("fil") or []
+        self.vue: list[dict] = c.get("vue") or []             # ce que la page a affiché
+        if self.conv:
+            self.emit({"type": "conversation", "id": self.conv, "reprise": bool(self.history)})
+
+    def garder_fil(self):
+        cv.actualiser(self.vue, TASKS)
+        CONVERSATIONS.garder(self.conv, self.espace, self.history, self.vue)
+
+    async def changer_conversation(self, conv: str, espace: str | None):
+        """Passe à un autre fil sans se déconnecter : les tâches en cours restent suivies."""
+        await self.interrupt()
+        self.words = []
+        self.garder_fil()
+        self.ouvrir_fil(conv, espace)
+
+    def note_projet(self) -> list[dict]:
+        """En tête d'un nouveau fil : le projet ouvert dans la page, comme indice."""
+        if self.history or not self.espace or len(ESPACES) < 2:
+            return []
+        return [{"type": "text", "text": (
+            f"[SYSTÈME] Projet ouvert dans l'interface : « {self.espace} ». C'est l'espace à utiliser "
+            "si la demande n'en nomme ni n'en évoque clairement un autre. N'en parle pas.")}]
 
     # -- transcription
     async def on_word(self, word: str):
@@ -2485,7 +2529,8 @@ class Session:
         if jd.actif():
             journaliser_dictee({"evt": "dit", "dit": text})
         self.emit({"type": "user_final", "text": text})
-        self._add_user([{"type": "text", "text": text}])
+        self._add_user([*self.note_projet(), {"type": "text", "text": text}])
+        self.garder_fil()
         self.start_turn()
 
     async def interrupt(self):
@@ -2585,6 +2630,7 @@ class Session:
                         self.emit({"type": "assistant_text", "delta": delta})
                         await tts.say(delta)
                     final = await stream.get_final_message()
+                self.emit({"type": "contexte", "id": self.conv, **jetons(final.usage)})
                 content = []
                 for b in final.content:
                     if b.type == "text" and b.text:
@@ -2620,6 +2666,7 @@ class Session:
                     results.append({"type": "tool_result", "tool_use_id": u["id"],
                                     "content": json.dumps(res, ensure_ascii=False)})
                 self.history.append({"role": "user", "content": results})
+                self.emit({"type": "assistant_break"})
             await tts.finish()
             self.emit({"type": "assistant_done"})
         except asyncio.CancelledError:
@@ -2631,6 +2678,7 @@ class Session:
             await tts.abort()
             self.emit({"type": "error", "message": f"Claude : {exc}"})
         finally:
+            self.garder_fil()
             if not self.playing:
                 self.emit({"type": "state", "state": "listening"})
         if self.inbox and not self.closed:
@@ -2664,7 +2712,7 @@ class Session:
                     if refus:
                         return refus
                     prompt += PROD_CONSIGNE
-                task = start_task(args.get("title") or "Tâche", prompt, args.get("espace"))
+                task = start_task(args.get("title") or "Tâche", prompt, args.get("espace") or self.espace)
                 if production:
                     task["production"] = {"etape": args["etape"], "depuis": prod.horodatage(),
                                           "action": prod._champ(args.get("action_production"), 40) or "tache"}
@@ -2702,8 +2750,8 @@ class Session:
                 cle = args.get("app", "")
                 nom = LOGICIELS.get(cle, {}).get("nom", cle)
                 self.emit({"type": "card", "title": "Lancement", "kind": "info",
-                           "content": f"Ouverture de **{nom}** (espace **{args.get('espace') or ESPACE_DEFAUT}**)"})
-                return await asyncio.to_thread(open_project_app, cle, args.get("espace"))
+                           "content": f"Ouverture de **{nom}** (espace **{args.get('espace') or self.espace or ESPACE_DEFAUT}**)"})
+                return await asyncio.to_thread(open_project_app, cle, args.get("espace") or self.espace)
             if name == "open_nemeton":
                 self.emit({"type": "card", "title": "Lancement", "kind": "info",
                            "content": f"Ouverture de **Néméton** ({args.get('url') or NEMETON_URL})"})
@@ -2840,7 +2888,73 @@ class Session:
 @app.websocket("/ws")
 async def voice_ws(ws: WebSocket):
     await ws.accept()
-    await Session(ws).run()
+    q = ws.query_params
+    await Session(ws, q.get("conv"), q.get("espace")).run()
+
+
+# ---------------------------------------------------------------- panneau de droite (environnement, harnais)
+
+OUTILS_AFFICHES = {
+    "delegate_to_claude": "Claude Code", "open_app": "Applications", "open_url": "Sites web",
+    "open_project_app": "RStudio et QGIS", "paste_to_window": "Collage", "display_card": "Fiches",
+    "display_report": "Rapports", "open_nemeton": "Néméton", "production_video": "Production vidéo",
+}
+
+
+def jetons(usage) -> dict:
+    """Taille du contexte au dernier appel. Seuls les outils et les instructions
+    sont mis en cache : la part en cache est donc la leur (0 = part inconnue,
+    préfixe trop court pour être mis en cache par le modèle)."""
+    fixe = (getattr(usage, "cache_read_input_tokens", 0) or 0) + (
+        getattr(usage, "cache_creation_input_tokens", 0) or 0)
+    return {"fixe": fixe, "conversation": (usage.input_tokens or 0) + (usage.output_tokens or 0)}
+
+
+def branche_git(dossier: str) -> str | None:
+    """Branche du dépôt qui contient ce dossier, lue dans .git sans lancer git."""
+    d = Path(dossier).expanduser()
+    try:
+        for racine in (d, *d.parents):
+            git = racine / ".git"
+            if git.is_file():                # worktree : « gitdir: chemin »
+                git = racine / git.read_text(encoding="utf-8").split(":", 1)[1].strip()
+            if (git / "HEAD").is_file():
+                tete = (git / "HEAD").read_text(encoding="utf-8").strip()
+                return tete.removeprefix("ref: refs/heads/") if tete.startswith("ref:") else tete[:8]
+    except (OSError, IndexError, UnicodeDecodeError):
+        pass
+    return None
+
+
+def serveurs_mcp(dossier: str, maison: Path | None = None) -> list[str]:
+    """Noms des serveurs MCP déclarés pour une session Claude Code lancée dans ce
+    dossier. Les noms seulement : la configuration peut contenir des secrets."""
+    d = Path(dossier).expanduser()
+    global_ = _lire_json((maison or Path.home()) / ".claude.json")
+    projet = _lire_json(d / ".mcp.json")
+    global_ = global_ if isinstance(global_, dict) else {}
+    projets = global_.get("projects")
+    local = projets.get(str(d)) if isinstance(projets, dict) else None
+    noms: set[str] = set()
+    for source in (global_, projet, local):
+        serveurs = source.get("mcpServers") if isinstance(source, dict) else None
+        if isinstance(serveurs, dict):
+            noms.update(str(n) for n in serveurs)
+    return sorted(noms)
+
+
+@app.get("/api/environnement")
+def api_environnement():
+    return {
+        "espaces": [{"nom": n, "dossier": re.sub(rf"^{re.escape(str(Path.home()))}(?=[/\\]|$)", "~", e["path"]),
+                     "desc": e["desc"], "branche": branche_git(e["path"]),
+                     "mcp": serveurs_mcp(e["path"])} for n, e in ESPACES.items()],
+        "defaut": ESPACE_DEFAUT, "modele": MODEL,
+        "voix": GRADIUM_VOICES.get(VOICE_ID, "personnalisée"),
+        "permissions": PERMISSION_MODE or "off", "duree_max": TASK_TIMEOUT,
+        "ecritures_confirmees": NEMETON, "conversations_gardees": CONVERSATIONS.dossier is not None,
+        "outils": [OUTILS_AFFICHES[t["name"]] for t in TOOLS if t["name"] in OUTILS_AFFICHES],
+    }
 
 
 # ---------------------------------------------------------------- réglages (roue crantée)
@@ -2982,6 +3096,28 @@ async def api_save_settings(payload: dict):
     os.environ.update(clean)
     asyncio.get_running_loop().call_later(0.5, restart_server)
     return {"ok": True, "saved": clean}
+
+
+# ---------------------------------------------------------------- conversations enregistrées
+
+@app.get("/api/conversations")
+def api_conversations():
+    return [{**c, "espace": c["espace"] if c["espace"] in ESPACES else ESPACE_DEFAUT}
+            for c in CONVERSATIONS.lister()]
+
+
+@app.get("/api/conversations/{conv}")
+def api_conversation(conv: str):
+    c = CONVERSATIONS.lire(conv)
+    if not c:
+        raise HTTPException(404, "conversation inconnue")
+    cv.actualiser(c["vue"], TASKS)
+    return {"id": conv, "vue": c["vue"]}
+
+
+@app.delete("/api/conversations/{conv}")
+def api_supprimer_conversation(conv: str):
+    return {"ok": CONVERSATIONS.supprimer(conv)}
 
 
 # ---------------------------------------------------------------- static

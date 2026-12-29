@@ -19,6 +19,7 @@ os.environ.update({
     "VICTOR_WORKDIR": str(_BAC / "travail"),
     "NEMETON_PROJETS": str(_BAC / "projets"),
     "VICTOR_KIT_VIDEO": str(_BAC / "kit"),
+    "VICTOR_CONVERSATIONS": str(_BAC / "conversations"),
     "NEMETON_MCP_VUES_DIR": str(_BAC / "vues"),
 })
 for _k in ("VICTOR_JOURNAL_DICTEES", "VICTOR_JOURNAL_DICTEES_MAX_MO", "VICTOR_ESPACES",
