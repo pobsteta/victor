@@ -1,6 +1,6 @@
 [project]
 name = "victor-local"
-version = "1.0.0"
+version = "2026.12.0.9000"
 description = "VICTOR : assistant vocal local (Gradium + Claude + Claude Code)"
 readme = "README.md"
 license = "MIT"
