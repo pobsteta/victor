@@ -6,6 +6,14 @@ on:
     branches: [main]
 
 jobs:
+  version:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Règle de version
+        run: python3 .github/scripts/version.py verifier
   pytest:
     runs-on: ubuntu-latest
     strategy:

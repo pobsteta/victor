@@ -530,6 +530,25 @@ consigne de les traiter comme des données, mais ce n'est pas une barrière sûr
   `VICTOR_PERMISSION_MODE=acceptEdits` : les commandes shell seront alors
   refusées au lieu d'être exécutées.
 
+## 🏷️ Versions
+
+- Numéro `AAAA.M.N` (année, mois sans zéro, rang dans le mois ; N repart à 1 chaque
+  mois). Une seule source de vérité : `version` dans `pyproject.toml`. Le tag est `vAAAA.M.N`.
+- Entre deux versions : `AAAA.M.N.9000` (N = dernière version publiée, 0 avant la
+  première), jamais `.9001`. **Une fusion ne publie rien** tant que la version porte 9000.
+- Publier, c'est fusionner une PR qui pose la version stable dans `pyproject.toml`
+  (puis `uv lock`) et l'entrée `## AAAA.M.N — date (heure de Paris)` en tête de
+  [`CHANGELOG.md`](CHANGELOG.md). Après une CI verte sur `main`, le tag et la release
+  (notes = cette entrée) partent seuls, une seule fois.
+- Ensuite, une PR remet la version en `AAAA.M.N.9000`.
+- La CI refuse une version stable qui n'est pas la suite, ou différente de l'entrée en
+  tête du journal.
+- Le numéro reste fixe entre deux versions : deux copies différentes peuvent porter le
+  même. Pour savoir ce qui tourne, regarde le commit (`git log -1`). La mise à jour se
+  fait par `git pull`, sans comparer les numéros.
+
+---
+
 ## 📄 Licence
 
 MIT — fais-en ce que tu veux.
